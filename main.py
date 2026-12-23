@@ -477,6 +477,78 @@ class CallLogRequest(BaseModel):
     duration_sec: int = 0
 
 
+class OutboundCallRequest(BaseModel):
+    to_number: str
+    from_number: str = TELNYX_FROM_NUMBER
+
+
+@app.post("/api/calls/outbound")
+async def place_outbound_call(payload: OutboundCallRequest):
+    """Place a real outbound call using the Telnyx Call Control API."""
+    to_num = payload.to_number.strip()
+    from_num = payload.from_number.strip() or TELNYX_FROM_NUMBER
+    if not to_num:
+        raise HTTPException(status_code=400, detail="to_number is required")
+    if not TELNYX_API_KEY:
+        raise HTTPException(
+            status_code=400,
+            detail="TELNYX_API_KEY is missing. Add it to your .env or Render Environment.",
+        )
+
+    connection_id = os.getenv("TELNYX_CONNECTION_ID", "").strip()
+    body = {
+        "to": to_num,
+        "from": from_num,
+    }
+    if connection_id:
+        body["connection_id"] = connection_id
+
+    req = urllib.request.Request(
+        "https://api.telnyx.com/v2/calls",
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {TELNYX_API_KEY}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            resp_data = json.loads(resp.read().decode("utf-8"))
+            data = resp_data.get("data", {})
+            call_control_id = str(data.get("call_control_id", ""))
+            call_sid = str(data.get("call_leg_id") or call_control_id or f"TLX_OUT_{int(datetime.now(timezone.utc).timestamp() * 1000)}")
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="ignore")
+        print(f"[TELNYX CALL ERROR {exc.code}] {err_body}")
+        raise HTTPException(status_code=502, detail=f"Telnyx Call API error ({exc.code}): {err_body}")
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to reach Telnyx Call API: {exc}")
+
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO calls
+                (call_sid, direction, from_number, to_number, status, duration_sec, started_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (call_sid, "outbound", from_num, to_num, "initiated", 0, datetime.now(timezone.utc).isoformat()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {
+        "status": "initiated",
+        "call_sid": call_sid,
+        "call_control_id": call_control_id,
+        "from_number": from_num,
+        "to_number": to_num,
+    }
+
+
 @app.get("/api/calls")
 async def list_calls():
     """Return the latest 100 calls from SQLite."""
@@ -1362,7 +1434,10 @@ INBOX_HTML = """<!DOCTYPE html>
       const count = document.getElementById("activeThreadCount");
       const renameBtn = document.getElementById("renameBtn");
       const deleteBtn = document.getElementById("deleteThreadBtn");
-      document.getElementById("toNumber").value = activePeer || "";
+      const toInput = document.getElementById("toNumber");
+      if (document.activeElement !== toInput && !toInput.value.trim()) {
+        toInput.value = activePeer || "";
+      }
 
       const threadMsgs = allMessages
         .filter(m => getPeer(m) === activePeer)
@@ -1412,6 +1487,7 @@ INBOX_HTML = """<!DOCTYPE html>
 
     function selectThread(peer) {
       activePeer = peer;
+      document.getElementById("toNumber").value = peer;
       renderThreads();
       renderMessages();
     }
@@ -1484,18 +1560,34 @@ INBOX_HTML = """<!DOCTYPE html>
 
       if (!callTimer) {
         if (!num) return;
-        playTonePair(440, 480, 0.25);
-        activeCallNumber = num;
-        callSeconds = 0;
-        btn.textContent = "Hang Up";
-        btn.className = "px-8 py-3 rounded-full bg-red-600 hover:bg-red-500 text-white font-semibold text-sm shadow-lg transition";
-        status.textContent = `Calling ${num}... 00:00`;
-        callTimer = setInterval(() => {
-          callSeconds++;
-          const m = String(Math.floor(callSeconds / 60)).padStart(2, "0");
-          const s = String(callSeconds % 60).padStart(2, "0");
-          status.textContent = `Connected to ${activeCallNumber} • ${m}:${s}`;
-        }, 1000);
+        status.textContent = `Dialing ${num} via Telnyx...`;
+        try {
+          const res = await fetch("/api/calls/outbound", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ to_number: num }),
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.detail || `Call failed (${res.status})`);
+          }
+          playTonePair(440, 480, 0.25);
+          activeCallNumber = num;
+          callSeconds = 0;
+          btn.textContent = "Hang Up";
+          btn.className = "px-8 py-3 rounded-full bg-red-600 hover:bg-red-500 text-white font-semibold text-sm shadow-lg transition";
+          status.textContent = `Calling ${num}... 00:00`;
+          callTimer = setInterval(() => {
+            callSeconds++;
+            const m = String(Math.floor(callSeconds / 60)).padStart(2, "0");
+            const s = String(callSeconds % 60).padStart(2, "0");
+            status.textContent = `In Call (${activeCallNumber}) • ${m}:${s}`;
+          }, 1000);
+          await loadCalls();
+        } catch (err) {
+          status.textContent = err.message || "Call failed to start.";
+          status.className = "text-center text-xs font-medium text-red-400 mt-2.5 h-4";
+        }
       } else {
         clearInterval(callTimer);
         callTimer = null;
@@ -1503,6 +1595,7 @@ INBOX_HTML = """<!DOCTYPE html>
         btn.textContent = "Call";
         btn.className = "px-8 py-3 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-semibold text-sm shadow-lg transition";
         status.textContent = `Call ended (${duration}s) — logged to SQLite`;
+        status.className = "text-center text-xs font-medium text-emerald-400 mt-2.5 h-4";
 
         await fetch("/api/calls/log", {
           method: "POST",
