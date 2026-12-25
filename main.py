@@ -20,6 +20,7 @@ from fastapi.responses import Response, HTMLResponse
 from pydantic import BaseModel
 from twilio.request_validator import RequestValidator
 from dotenv import load_dotenv
+from database import DB_PATH, init_db
 
 # Load environment variables from a .env file
 load_dotenv()
@@ -33,84 +34,12 @@ PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
 TELNYX_API_KEY = os.getenv("TELNYX_API_KEY", "").strip()
 TELNYX_FROM_NUMBER = os.getenv("TELNYX_FROM_NUMBER", "+12024577154").strip()
 
-DB_PATH = "virtual_number.db"
-
 app = FastAPI(title="Virtual Number App")
 
 
 # ------------------------------------------------------------------------------
-# Database Setup (SQLite + Idempotency)
+# Database Setup (delegated to database.py)
 # ------------------------------------------------------------------------------
-def init_db() -> None:
-    """Create the messages and calls tables if they don't exist."""
-    conn = sqlite3.connect(DB_PATH)
-    try:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS messages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                message_sid TEXT UNIQUE NOT NULL,   -- Idempotency key
-                direction TEXT NOT NULL,            -- 'inbound' or 'outbound'
-                from_number TEXT NOT NULL,
-                to_number TEXT NOT NULL,
-                body TEXT NOT NULL,
-                received_at TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS calls (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                call_sid TEXT UNIQUE NOT NULL,
-                direction TEXT NOT NULL,            -- 'inbound' or 'outbound'
-                from_number TEXT NOT NULL,
-                to_number TEXT NOT NULL,
-                status TEXT NOT NULL,               -- 'completed', 'missed', etc.
-                duration_sec INTEGER DEFAULT 0,
-                started_at TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS contacts (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                phone_number TEXT UNIQUE NOT NULL,
-                name TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS settings (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS voicemails (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                from_number TEXT NOT NULL,
-                duration_sec INTEGER DEFAULT 12,
-                transcript TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-            """
-        )
-        # Default routing rules
-        conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('dnd', 'false')")
-        conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('forward_number', '')")
-        conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('auto_reply', '')")
-        conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('app_pin', '1234')")
-        conn.commit()
-    finally:
-        conn.close()
-
-
 init_db()
 
 
@@ -287,7 +216,6 @@ async def telnyx_voice_webhook(request: Request):
     forward_number = routing["forward_number"]
 
     if event_type == "call.initiated" and direction == "incoming":
-        # Log the incoming call in SQLite
         call_sid = call.get("call_leg_id") or call_control_id or f"TLX_CALL_{int(datetime.now(timezone.utc).timestamp() * 1000)}"
         conn = sqlite3.connect(DB_PATH)
         try:
@@ -311,7 +239,6 @@ async def telnyx_voice_webhook(request: Request):
         finally:
             conn.close()
 
-        # Answer first so we can either transfer or speak a greeting
         telnyx_call_action(call_control_id, "answer")
 
     elif event_type == "call.answered" and direction == "incoming":
@@ -319,7 +246,6 @@ async def telnyx_voice_webhook(request: Request):
             print(f"[TELNYX VOICE] Forwarding call to {forward_number}")
             telnyx_call_action(call_control_id, "transfer", {"to": forward_number})
         else:
-            # Play a short greeting & log a voicemail entry
             conn = sqlite3.connect(DB_PATH)
             try:
                 conn.execute(
@@ -430,7 +356,6 @@ async def simulate_inbound(payload: SendMessageRequest):
             """,
             (message_sid, "inbound", from_num, to_num, body_text, received_at),
         )
-        # Trigger Auto-Reply if configured in Settings
         row = conn.execute(
             "SELECT value FROM settings WHERE key = 'auto_reply'"
         ).fetchone()
@@ -785,68 +710,72 @@ async def save_settings(payload: SettingsRequest):
 
 
 # ------------------------------------------------------------------------------
-# Upgraded Visual Inbox + Threads + Dialpad + Settings Web UI
+# Modern App-Like Messaging + Dialpad + Settings Web UI
 # ------------------------------------------------------------------------------
 INBOX_HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Virtual Number App</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
     body {
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     }
     .ambient-bg {
       background:
-        radial-gradient(circle at 12% 18%, rgba(59, 130, 246, 0.16), transparent 38%),
-        radial-gradient(circle at 88% 12%, rgba(16, 185, 129, 0.12), transparent 35%),
-        radial-gradient(circle at 55% 92%, rgba(99, 102, 241, 0.12), transparent 40%),
-        #020617;
+        radial-gradient(circle at 15% 10%, rgba(56, 189, 248, 0.14), transparent 36%),
+        radial-gradient(circle at 85% 15%, rgba(16, 185, 129, 0.12), transparent 34%),
+        radial-gradient(circle at 50% 95%, rgba(99, 102, 241, 0.14), transparent 42%),
+        #050814;
     }
-    /* Custom subtle scrollbar */
-    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.2); border-radius: 9999px; }
-    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.35); }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.18); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.32); }
+    .glass {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+    }
   </style>
 </head>
 <body class="ambient-bg text-slate-100 h-screen flex flex-col overflow-hidden">
   <!-- PIN LOCK SCREEN OVERLAY -->
-  <div id="lockScreen" class="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-xl flex items-center justify-center p-4">
-    <div class="w-full max-w-xs bg-slate-900/90 border border-slate-700/60 rounded-3xl p-7 shadow-2xl shadow-blue-950/40 text-center space-y-5">
-      <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-blue-500/20 to-indigo-500/20 border border-blue-400/30 text-blue-400 flex items-center justify-center shadow-lg">
+  <div id="lockScreen" class="fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-2xl flex items-center justify-center p-4">
+    <div class="w-full max-w-[320px] glass border border-white/10 rounded-[2rem] p-8 shadow-2xl shadow-blue-950/50 text-center space-y-6">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-sky-500/25 to-indigo-500/25 border border-sky-400/30 text-sky-300 flex items-center justify-center shadow-inner">
         <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
         </svg>
       </div>
       <div>
-        <h2 class="text-xl font-bold tracking-tight bg-gradient-to-r from-white to-slate-300 bg-clip-text text-transparent">Virtual Number</h2>
-        <p class="text-xs text-slate-400 mt-1">Enter your PIN to unlock (default: 1234)</p>
+        <h2 class="text-xl font-bold tracking-tight text-white">Virtual Number</h2>
+        <p class="text-xs text-slate-400 mt-1">Enter your PIN to unlock</p>
       </div>
-      <form onsubmit="unlockApp(event)" class="space-y-3">
+      <form onsubmit="unlockApp(event)" class="space-y-3.5">
         <input
           id="pinInput"
           type="password"
           inputmode="numeric"
           maxlength="8"
           placeholder="••••"
-          class="w-full text-center text-2xl tracking-[0.45em] bg-slate-950/80 border border-slate-700 rounded-xl py-3 text-white focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition"
+          class="w-full text-center text-2xl tracking-[0.5em] bg-slate-950/80 border border-white/10 rounded-2xl py-3.5 text-white placeholder-slate-600 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition"
           autofocus
         />
-        <p id="pinError" class="text-xs text-red-400 h-4"></p>
-        <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-sm font-semibold text-white shadow-lg shadow-blue-900/30 transition active:scale-[0.99]">
-          Unlock Workspace
+        <p id="pinError" class="text-xs text-rose-400 h-4"></p>
+        <button type="submit" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-sm font-semibold text-white shadow-lg shadow-sky-900/30 transition active:scale-[0.98]">
+          Unlock
         </button>
       </form>
     </div>
   </div>
 
   <!-- SIMULATED INCOMING CALL POPUP -->
-  <div id="incomingCallModal" class="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-md hidden items-center justify-center p-4">
-    <div class="w-full max-w-xs bg-slate-900/95 border border-emerald-500/40 rounded-3xl p-7 shadow-2xl shadow-emerald-950/40 text-center space-y-5">
+  <div id="incomingCallModal" class="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-lg hidden items-center justify-center p-4">
+    <div class="w-full max-w-xs glass border border-emerald-500/30 rounded-[2rem] p-7 shadow-2xl shadow-emerald-950/50 text-center space-y-5">
       <div class="w-16 h-16 mx-auto rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center animate-pulse">
         <svg class="w-8 h-8 text-emerald-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
@@ -858,46 +787,43 @@ INBOX_HTML = """<!DOCTYPE html>
         <div id="incomingCallerSub" class="text-xs text-slate-400 mt-1">Virtual Number Line</div>
       </div>
       <div class="grid grid-cols-3 gap-2 pt-2">
-        <button onclick="declineIncomingCall()" class="py-2.5 px-2 rounded-xl bg-red-600/90 hover:bg-red-500 text-xs font-semibold text-white transition">Decline</button>
-        <button onclick="sendIncomingToVoicemail()" class="py-2.5 px-2 rounded-xl bg-amber-600/90 hover:bg-amber-500 text-xs font-semibold text-white transition">Voicemail</button>
-        <button onclick="answerIncomingCall()" class="py-2.5 px-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-xs font-semibold text-white transition">Answer</button>
+        <button onclick="declineIncomingCall()" class="py-2.5 px-2 rounded-2xl bg-rose-600/90 hover:bg-rose-500 text-xs font-semibold text-white transition">Decline</button>
+        <button onclick="sendIncomingToVoicemail()" class="py-2.5 px-2 rounded-2xl bg-amber-600/90 hover:bg-amber-500 text-xs font-semibold text-white transition">Voicemail</button>
+        <button onclick="answerIncomingCall()" class="py-2.5 px-2 rounded-2xl bg-emerald-600/90 hover:bg-emerald-500 text-xs font-semibold text-white transition">Answer</button>
       </div>
     </div>
   </div>
 
   <!-- Header -->
-  <header class="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-xl px-4 sm:px-6 py-3 flex items-center justify-between shrink-0">
+  <header class="border-b border-white/10 glass px-4 sm:px-6 py-3 flex items-center justify-between shrink-0 z-10">
     <div class="flex items-center gap-3">
-      <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-900/30">
+      <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-900/30">
         <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
         </svg>
       </div>
       <div>
         <div class="flex items-center gap-2">
-          <h1 class="text-sm sm:text-base font-bold text-white tracking-tight">Virtual Number App</h1>
+          <h1 class="text-sm sm:text-base font-bold text-white tracking-tight">Virtual Number</h1>
           <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-semibold text-emerald-400">
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
             LIVE
           </span>
         </div>
-        <p class="text-[11px] text-slate-400 font-medium">Telnyx &bull; +1 202 457 7154</p>
+        <p class="text-[11px] text-slate-400 font-medium">+1 (202) 457-7154</p>
       </div>
     </div>
-    <div class="flex items-center gap-1.5 sm:gap-2">
-      <button id="tabInboxBtn" onclick="switchTab('inbox')" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-semibold shadow-sm transition">
+    <div class="flex items-center gap-1.5 bg-slate-950/60 p-1 rounded-2xl border border-white/10">
+      <button id="tabInboxBtn" onclick="switchTab('inbox')" class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-xs font-semibold shadow-sm transition">
         Messages
       </button>
-      <button id="tabDialpadBtn" onclick="switchTab('dialpad')" class="px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 text-xs font-medium transition">
+      <button id="tabDialpadBtn" onclick="switchTab('dialpad')" class="px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition">
         Dialpad
       </button>
-      <button id="tabSettingsBtn" onclick="switchTab('settings')" class="px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 text-xs font-medium transition">
+      <button id="tabSettingsBtn" onclick="switchTab('settings')" class="px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition">
         Settings
       </button>
-      <button onclick="refreshAll()" class="px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-xs font-medium text-slate-200 transition">
-        Refresh
-      </button>
-      <button onclick="lockApp()" class="px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-xs font-medium text-amber-400 transition" title="Lock App">
+      <button onclick="lockApp()" class="px-2.5 py-1.5 rounded-xl text-amber-400 hover:bg-white/5 text-xs font-medium transition" title="Lock App">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
         </svg>
@@ -908,74 +834,75 @@ INBOX_HTML = """<!DOCTYPE html>
   <!-- TAB 1: MESSAGES (Threads Sidebar + Chat) -->
   <main id="inboxView" class="flex-1 flex overflow-hidden">
     <!-- Left Sidebar: Conversation Threads -->
-    <aside class="w-52 sm:w-72 border-r border-slate-800/80 bg-slate-900/40 backdrop-blur-md flex flex-col shrink-0">
-      <div class="p-3 border-b border-slate-800/80 space-y-2.5">
+    <aside class="w-48 sm:w-72 border-r border-white/10 glass flex flex-col shrink-0">
+      <div class="p-3.5 border-b border-white/10 space-y-2.5">
         <div class="flex items-center justify-between">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Conversations</span>
-          <button onclick="startNewThread()" class="text-xs px-2 py-0.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 text-blue-400 font-semibold transition">+ New</button>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Chats</span>
+          <button onclick="startNewThread()" class="text-xs px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 font-semibold transition">+ New</button>
         </div>
-        <div class="relative">
-          <input
-            id="threadSearch"
-            type="text"
-            oninput="renderThreads()"
-            placeholder="Search name, number, text..."
-            class="w-full rounded-xl bg-slate-950/80 border border-slate-800 pl-3 pr-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30 transition"
-          />
-        </div>
+        <input
+          id="threadSearch"
+          type="text"
+          oninput="renderThreads()"
+          placeholder="Search conversations..."
+          class="w-full rounded-full bg-slate-950/70 border border-white/10 px-3.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 transition"
+        />
       </div>
-      <div id="threadsList" class="flex-1 overflow-y-auto divide-y divide-slate-800/50">
+      <div id="threadsList" class="flex-1 overflow-y-auto divide-y divide-white/5">
         <p class="text-xs text-slate-500 p-4 text-center">Loading threads...</p>
       </div>
     </aside>
 
     <!-- Right Panel: Active Chat -->
-    <section class="flex-1 flex flex-col overflow-hidden bg-slate-950/40">
+    <section class="flex-1 flex flex-col overflow-hidden bg-slate-950/30">
       <!-- Active Thread Header -->
-      <div class="px-5 py-3 border-b border-slate-800/80 bg-slate-900/30 backdrop-blur-sm flex items-center justify-between shrink-0 gap-2">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <div id="activeAvatar" class="w-8 h-8 rounded-full bg-gradient-to-br from-blue-500/30 to-indigo-500/30 border border-blue-400/30 flex items-center justify-center text-xs font-bold text-blue-300 shrink-0">#</div>
-          <div class="text-sm font-semibold text-white truncate" id="activeThreadTitle">Select or start a thread</div>
-          <button id="renameBtn" onclick="promptSaveContact()" class="text-[11px] px-2.5 py-0.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-blue-400 font-medium transition hidden">Save Name</button>
+      <div class="px-5 py-3 border-b border-white/10 glass flex items-center justify-between shrink-0 gap-2">
+        <div class="flex items-center gap-3 min-w-0">
+          <div id="activeAvatar" class="w-9 h-9 rounded-full bg-gradient-to-br from-sky-500/30 to-indigo-500/30 border border-sky-400/30 flex items-center justify-center text-xs font-bold text-sky-200 shrink-0">#</div>
+          <div class="min-w-0">
+            <div class="text-sm font-semibold text-white truncate" id="activeThreadTitle">Select or start a thread</div>
+            <div class="text-[11px] text-slate-400" id="activeThreadCount"></div>
+          </div>
+          <button id="renameBtn" onclick="promptSaveContact()" class="text-[11px] px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 text-sky-300 font-medium transition hidden">Save Name</button>
         </div>
-        <div class="flex items-center gap-3 shrink-0">
-          <div class="text-xs text-slate-400 font-medium" id="activeThreadCount"></div>
-          <button id="deleteThreadBtn" onclick="deleteActiveThread()" class="text-[11px] px-2.5 py-1 rounded-lg bg-red-900/30 hover:bg-red-800/50 border border-red-800/40 text-red-300 font-medium transition hidden">Delete</button>
-        </div>
+        <button id="deleteThreadBtn" onclick="deleteActiveThread()" class="text-[11px] px-3 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 font-medium transition hidden">Delete</button>
       </div>
 
       <!-- Messages List -->
-      <div id="messages" class="flex-1 overflow-y-auto p-5 space-y-3.5">
+      <div id="messages" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3">
         <p class="text-sm text-slate-400 text-center py-8">Loading messages...</p>
       </div>
 
-      <!-- Composer -->
-      <form id="sendForm" class="border-t border-slate-800/80 bg-slate-900/60 backdrop-blur-xl p-3 sm:p-4 space-y-2.5 shrink-0">
+      <!-- Modern Pill Composer -->
+      <form id="sendForm" class="border-t border-white/10 glass p-3 sm:p-4 space-y-2 shrink-0">
         <input
           id="toNumber"
           type="text"
           value="+13235550100"
-          placeholder="Recipient phone number (e.g. +13235550100)"
-          class="w-full rounded-xl bg-slate-950/90 border border-slate-700/80 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30 transition"
+          placeholder="Recipient number (e.g. +13235550100)"
+          class="w-full rounded-full bg-slate-950/70 border border-white/10 px-4 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-sky-500 transition"
           required
         />
-        <div class="flex flex-col sm:flex-row gap-2">
+        <div class="flex items-center gap-2">
           <input
             id="messageBody"
             type="text"
             maxlength="1600"
-            placeholder="Type a message (up to 1,600 characters)..."
-            class="flex-1 rounded-xl bg-slate-950/90 border border-slate-700/80 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30 transition"
+            placeholder="Message..."
+            class="flex-1 rounded-full bg-slate-950/80 border border-white/10 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition"
             required
           />
           <button
             type="submit"
-            class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-xs sm:text-sm font-semibold text-white shadow-lg shadow-blue-900/25 transition active:scale-[0.99]"
+            class="w-10 h-10 sm:w-auto sm:px-5 rounded-full bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-semibold text-sm flex items-center justify-center shadow-lg shadow-sky-900/30 transition active:scale-95 shrink-0"
           >
-            Send SMS
+            <span class="hidden sm:inline">Send</span>
+            <svg class="w-4 h-4 sm:hidden" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
+            </svg>
           </button>
         </div>
-        <p id="statusText" class="text-xs text-slate-400 hidden"></p>
+        <p id="statusText" class="text-[11px] text-slate-400 hidden px-2"></p>
       </form>
     </section>
   </main>
@@ -984,41 +911,41 @@ INBOX_HTML = """<!DOCTYPE html>
   <main id="dialpadView" class="flex-1 overflow-y-auto p-4 sm:p-6 hidden">
     <div class="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6">
       <!-- Dialpad Card -->
-      <div class="bg-slate-900/80 backdrop-blur-xl border border-slate-800/80 rounded-3xl p-6 flex flex-col items-center shadow-2xl">
+      <div class="glass border border-white/10 rounded-[2rem] p-6 sm:p-7 flex flex-col items-center shadow-2xl">
         <div class="w-full mb-5">
           <input
             id="dialInput"
             type="text"
             value="+13235550100"
             placeholder="Enter number..."
-            class="w-full text-center text-2xl font-mono tracking-wider bg-slate-950/80 border border-slate-700/80 rounded-2xl py-3.5 px-4 text-white focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
+            class="w-full text-center text-2xl font-semibold tracking-wider bg-transparent border-b border-white/10 py-3 px-4 text-white focus:outline-none focus:border-sky-500"
           />
           <div id="callStatus" class="text-center text-xs font-medium text-emerald-400 mt-2.5 h-4"></div>
         </div>
 
-        <div class="grid grid-cols-3 gap-3 w-full max-w-[260px] mb-6">
-          <button type="button" onclick="pressKey('1')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700/50 active:scale-95 text-lg font-semibold text-white shadow transition">1</button>
-          <button type="button" onclick="pressKey('2')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700/50 active:scale-95 text-lg font-semibold text-white shadow transition">2</button>
-          <button type="button" onclick="pressKey('3')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700/50 active:scale-95 text-lg font-semibold text-white shadow transition">3</button>
-          <button type="button" onclick="pressKey('4')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700/50 active:scale-95 text-lg font-semibold text-white shadow transition">4</button>
-          <button type="button" onclick="pressKey('5')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700/50 active:scale-95 text-lg font-semibold text-white shadow transition">5</button>
-          <button type="button" onclick="pressKey('6')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700/50 active:scale-95 text-lg font-semibold text-white shadow transition">6</button>
-          <button type="button" onclick="pressKey('7')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700/50 active:scale-95 text-lg font-semibold text-white shadow transition">7</button>
-          <button type="button" onclick="pressKey('8')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700/50 active:scale-95 text-lg font-semibold text-white shadow transition">8</button>
-          <button type="button" onclick="pressKey('9')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700/50 active:scale-95 text-lg font-semibold text-white shadow transition">9</button>
-          <button type="button" onclick="pressKey('*')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700/50 active:scale-95 text-lg font-semibold text-white shadow transition">*</button>
-          <button type="button" onclick="pressKey('0')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700/50 active:scale-95 text-lg font-semibold text-white shadow transition">0</button>
-          <button type="button" onclick="pressKey('#')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700/50 active:scale-95 text-lg font-semibold text-white shadow transition">#</button>
+        <div class="grid grid-cols-3 gap-4 w-full max-w-[260px] mb-6">
+          <button type="button" onclick="pressKey('1')" class="h-16 w-16 mx-auto rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-xl font-semibold text-white transition">1</button>
+          <button type="button" onclick="pressKey('2')" class="h-16 w-16 mx-auto rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-xl font-semibold text-white transition">2</button>
+          <button type="button" onclick="pressKey('3')" class="h-16 w-16 mx-auto rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-xl font-semibold text-white transition">3</button>
+          <button type="button" onclick="pressKey('4')" class="h-16 w-16 mx-auto rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-xl font-semibold text-white transition">4</button>
+          <button type="button" onclick="pressKey('5')" class="h-16 w-16 mx-auto rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-xl font-semibold text-white transition">5</button>
+          <button type="button" onclick="pressKey('6')" class="h-16 w-16 mx-auto rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-xl font-semibold text-white transition">6</button>
+          <button type="button" onclick="pressKey('7')" class="h-16 w-16 mx-auto rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-xl font-semibold text-white transition">7</button>
+          <button type="button" onclick="pressKey('8')" class="h-16 w-16 mx-auto rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-xl font-semibold text-white transition">8</button>
+          <button type="button" onclick="pressKey('9')" class="h-16 w-16 mx-auto rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-xl font-semibold text-white transition">9</button>
+          <button type="button" onclick="pressKey('*')" class="h-16 w-16 mx-auto rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-xl font-semibold text-white transition">*</button>
+          <button type="button" onclick="pressKey('0')" class="h-16 w-16 mx-auto rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-xl font-semibold text-white transition">0</button>
+          <button type="button" onclick="pressKey('#')" class="h-16 w-16 mx-auto rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-xl font-semibold text-white transition">#</button>
         </div>
 
         <div class="flex items-center gap-3">
-          <button id="callBtn" onclick="toggleCall()" class="px-8 py-3 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-semibold text-sm shadow-lg shadow-emerald-900/30 transition active:scale-95">
+          <button id="callBtn" onclick="toggleCall()" class="px-9 py-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-semibold text-sm shadow-lg shadow-emerald-900/30 transition active:scale-95">
             Call
           </button>
-          <button onclick="triggerIncomingCall()" class="px-4 py-3 rounded-full bg-blue-700/90 hover:bg-blue-600 text-white text-xs font-semibold transition">
+          <button onclick="triggerIncomingCall()" class="px-4 py-3.5 rounded-full bg-sky-600/80 hover:bg-sky-500 text-white text-xs font-semibold transition">
             Sim Ring
           </button>
-          <button onclick="backspaceKey()" class="px-4 py-3 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm transition">
+          <button onclick="backspaceKey()" class="px-4 py-3.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-medium transition">
             Clear
           </button>
         </div>
@@ -1026,27 +953,27 @@ INBOX_HTML = """<!DOCTYPE html>
 
       <!-- Recent Call Log + Voicemails -->
       <div class="space-y-4">
-        <div class="bg-slate-900/80 backdrop-blur-xl border border-slate-800/80 rounded-3xl p-5 flex flex-col shadow-2xl">
+        <div class="glass border border-white/10 rounded-[2rem] p-5 flex flex-col shadow-2xl">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-bold text-white">Recent Call Log</h2>
-            <button onclick="clearCallLog()" class="text-[11px] px-2.5 py-1 rounded-lg bg-red-900/30 hover:bg-red-800/50 border border-red-800/40 text-red-300 transition">Clear Log</button>
+            <h2 class="text-sm font-bold text-white">Recent Calls</h2>
+            <button onclick="clearCallLog()" class="text-[11px] px-2.5 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 transition">Clear</button>
           </div>
           <input
             id="callSearch"
             type="text"
             oninput="renderCalls()"
             placeholder="Filter call log..."
-            class="w-full mb-3 rounded-xl bg-slate-950/80 border border-slate-800 px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+            class="w-full mb-3 rounded-full bg-slate-950/70 border border-white/10 px-3.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
           />
           <div id="callsList" class="flex-1 overflow-y-auto space-y-2 max-h-[190px]">
             <p class="text-xs text-slate-500 text-center py-6">No calls logged yet.</p>
           </div>
         </div>
 
-        <div class="bg-slate-900/80 backdrop-blur-xl border border-slate-800/80 rounded-3xl p-5 flex flex-col shadow-2xl">
+        <div class="glass border border-white/10 rounded-[2rem] p-5 flex flex-col shadow-2xl">
           <div class="flex items-center justify-between mb-3">
             <h2 class="text-sm font-bold text-white">Voicemails</h2>
-            <button onclick="clearVoicemails()" class="text-[11px] px-2.5 py-1 rounded-lg bg-red-900/30 hover:bg-red-800/50 border border-red-800/40 text-red-300 transition">Clear</button>
+            <button onclick="clearVoicemails()" class="text-[11px] px-2.5 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 transition">Clear</button>
           </div>
           <div id="voicemailsList" class="flex-1 overflow-y-auto space-y-2 max-h-[190px]">
             <p class="text-xs text-slate-500 text-center py-4">No voicemails yet.</p>
@@ -1058,27 +985,27 @@ INBOX_HTML = """<!DOCTYPE html>
 
   <!-- TAB 3: SETTINGS / ROUTING RULES -->
   <main id="settingsView" class="flex-1 overflow-y-auto p-4 sm:p-6 hidden">
-    <div class="max-w-xl mx-auto bg-slate-900/80 backdrop-blur-xl border border-slate-800/80 rounded-3xl p-6 sm:p-7 shadow-2xl space-y-5">
+    <div class="max-w-xl mx-auto glass border border-white/10 rounded-[2rem] p-6 sm:p-8 shadow-2xl space-y-5">
       <div>
-        <h2 class="text-lg font-bold text-white">Routing Rules &amp; Preferences</h2>
-        <p class="text-xs text-slate-400 mt-1">Configure how your virtual number handles incoming calls and texts.</p>
+        <h2 class="text-lg font-bold text-white">Settings &amp; Security</h2>
+        <p class="text-xs text-slate-400 mt-1">Manage your login PIN, call forwarding, and auto-reply rules.</p>
       </div>
 
-      <label class="flex items-center justify-between p-4 rounded-2xl bg-slate-950/70 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+      <label class="flex items-center justify-between p-4 rounded-2xl bg-slate-950/60 border border-white/10 cursor-pointer hover:border-white/20 transition">
         <div>
           <div class="text-sm font-semibold text-white">Do Not Disturb</div>
           <div class="text-xs text-slate-400">Mute incoming rings and send calls to voicemail.</div>
         </div>
-        <input id="settingDnd" type="checkbox" class="w-5 h-5 accent-blue-600 rounded" />
+        <input id="settingDnd" type="checkbox" class="w-5 h-5 accent-sky-500 rounded" />
       </label>
 
       <div class="space-y-1.5">
-        <label class="text-xs font-semibold text-slate-300">Forward Calls To (Real Phone / Numero)</label>
+        <label class="text-xs font-semibold text-slate-300">Forward Calls To</label>
         <input
           id="settingForward"
           type="text"
           placeholder="e.g. +18125550100"
-          class="w-full rounded-xl bg-slate-950/80 border border-slate-700/80 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+          class="w-full rounded-2xl bg-slate-950/70 border border-white/10 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
         />
       </div>
 
@@ -1088,17 +1015,17 @@ INBOX_HTML = """<!DOCTYPE html>
           id="settingAutoReply"
           rows="2"
           placeholder="e.g. Hey! I'm away right now, I'll text you back soon."
-          class="w-full rounded-xl bg-slate-950/80 border border-slate-700/80 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+          class="w-full rounded-2xl bg-slate-950/70 border border-white/10 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
         ></textarea>
       </div>
 
       <div class="space-y-1.5">
-        <label class="text-xs font-semibold text-slate-300">App Lock PIN (4+ digits)</label>
+        <label class="text-xs font-semibold text-slate-300">Login PIN (4+ digits)</label>
         <input
           id="settingPin"
           type="password"
-          placeholder="Default: 1234"
-          class="w-full rounded-xl bg-slate-950/80 border border-slate-700/80 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+          placeholder="Enter new PIN (default: 1234)"
+          class="w-full rounded-2xl bg-slate-950/70 border border-white/10 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
         />
       </div>
 
@@ -1106,7 +1033,7 @@ INBOX_HTML = """<!DOCTYPE html>
         <p id="settingsStatus" class="text-xs font-medium text-emerald-400"></p>
         <button
           onclick="saveSettings()"
-          class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-sm font-semibold text-white shadow-lg shadow-blue-900/30 transition"
+          class="px-7 py-2.5 rounded-full bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-sm font-semibold text-white shadow-lg shadow-sky-900/30 transition"
         >
           Save Settings
         </button>
@@ -1125,7 +1052,6 @@ INBOX_HTML = """<!DOCTYPE html>
     let ringInterval = null;
     let audioCtx = null;
 
-    // Web Audio DTMF & Ringtone Synthesizer
     const DTMF_FREQS = {
       "1": [697, 1209], "2": [697, 1336], "3": [697, 1477],
       "4": [770, 1209], "5": [770, 1336], "6": [770, 1477],
@@ -1202,7 +1128,7 @@ INBOX_HTML = """<!DOCTYPE html>
         errEl.textContent = "";
         refreshAll();
       } catch (err) {
-        errEl.textContent = "Incorrect PIN. Try 1234.";
+        errEl.textContent = "Incorrect PIN.";
       }
     }
 
@@ -1237,7 +1163,7 @@ INBOX_HTML = """<!DOCTYPE html>
       const status = document.getElementById("callStatus");
       callSeconds = 0;
       btn.textContent = "Hang Up";
-      btn.className = "px-8 py-3 rounded-full bg-red-600 hover:bg-red-500 text-white font-semibold text-sm shadow-lg transition";
+      btn.className = "px-9 py-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm shadow-lg transition";
       status.textContent = `Connected (Inbound) • 00:00`;
       callTimer = setInterval(() => {
         callSeconds++;
@@ -1287,7 +1213,7 @@ INBOX_HTML = """<!DOCTYPE html>
         list.innerHTML = vms.map(v => {
           const time = new Date(v.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
           return `
-            <div class="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-1">
+            <div class="p-3 rounded-2xl bg-slate-950/60 border border-white/5 space-y-1">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-semibold text-amber-300">${escapeHtml(displayName(v.from_number))}</span>
                 <span class="text-[10px] text-slate-500">${time} &bull; ${v.duration_sec}s</span>
@@ -1297,7 +1223,7 @@ INBOX_HTML = """<!DOCTYPE html>
           `;
         }).join("");
       } catch (err) {
-        list.innerHTML = '<p class="text-xs text-red-400 text-center py-4">Failed to load voicemails.</p>';
+        list.innerHTML = '<p class="text-xs text-rose-400 text-center py-4">Failed to load voicemails.</p>';
       }
     }
 
@@ -1324,10 +1250,10 @@ INBOX_HTML = """<!DOCTYPE html>
       for (const k of Object.keys(views)) {
         if (k === tab) {
           views[k].classList.remove("hidden");
-          btns[k].className = "px-3 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-semibold shadow-sm transition";
+          btns[k].className = "px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-xs font-semibold shadow-sm transition";
         } else {
           views[k].classList.add("hidden");
-          btns[k].className = "px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 text-xs font-medium transition";
+          btns[k].className = "px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition";
         }
       }
       if (tab === "dialpad") loadCalls();
@@ -1379,7 +1305,6 @@ INBOX_HTML = """<!DOCTYPE html>
       const list = document.getElementById("threadsList");
       const query = (document.getElementById("threadSearch")?.value || "").trim().toLowerCase();
       const map = new Map();
-      // allMessages is newest-first from API
       for (const m of allMessages) {
         const peer = getPeer(m);
         if (!map.has(peer)) map.set(peer, m);
@@ -1408,13 +1333,13 @@ INBOX_HTML = """<!DOCTYPE html>
 
       list.innerHTML = entries.map(([peer, last]) => {
         const isActive = peer === activePeer;
-        const bg = isActive ? "bg-slate-800/80 border-l-2 border-blue-500" : "hover:bg-slate-800/40";
+        const bg = isActive ? "bg-sky-500/15 border-l-2 border-sky-400" : "hover:bg-white/5";
         const time = new Date(last.received_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
         const label = contactsMap[peer] ? `${contactsMap[peer]}` : peer;
         const initial = getInitial(label);
         return `
-          <button onclick="selectThread('${escapeHtml(peer)}')" class="w-full text-left p-3 flex items-center gap-2.5 transition ${bg}">
-            <div class="w-8 h-8 rounded-full bg-gradient-to-br from-slate-700 to-slate-800 border border-slate-600/50 flex items-center justify-center text-xs font-bold text-slate-200 shrink-0">${escapeHtml(initial)}</div>
+          <button onclick="selectThread('${escapeHtml(peer)}')" class="w-full text-left p-3.5 flex items-center gap-3 transition ${bg}">
+            <div class="w-9 h-9 rounded-full bg-gradient-to-br from-slate-700 to-slate-800 border border-white/10 flex items-center justify-center text-xs font-bold text-slate-200 shrink-0">${escapeHtml(initial)}</div>
             <div class="flex-1 min-w-0">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-xs sm:text-sm font-semibold text-white truncate">${escapeHtml(label)}</span>
@@ -1467,17 +1392,15 @@ INBOX_HTML = """<!DOCTYPE html>
         const isOut = m.direction === "outbound";
         const align = isOut ? "justify-end" : "justify-start";
         const bubble = isOut
-          ? "bg-gradient-to-br from-blue-600 to-indigo-600 text-white rounded-br-sm shadow-lg shadow-blue-950/30"
-          : "bg-slate-800/90 border border-slate-700/60 text-slate-100 rounded-bl-sm shadow-md";
-        const peer = getPeer(m);
-        const label = isOut ? `To: ${escapeHtml(displayName(peer))}` : `From: ${escapeHtml(displayName(peer))}`;
+          ? "bg-gradient-to-br from-sky-500 to-indigo-600 text-white rounded-3xl rounded-br-md shadow-lg shadow-sky-950/30"
+          : "bg-slate-800/90 border border-white/10 text-slate-100 rounded-3xl rounded-bl-md shadow-md";
         const time = new Date(m.received_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
         return `
           <div class="flex ${align}">
-            <div class="max-w-[80%] rounded-2xl px-4 py-2.5 ${bubble}">
-              <div class="text-[10px] font-medium opacity-75 mb-1">${label} &bull; ${time}</div>
+            <div class="max-w-[78%] px-4 py-2.5 ${bubble}">
               <div class="text-sm leading-relaxed whitespace-pre-wrap">${escapeHtml(m.body)}</div>
+              <div class="text-[10px] opacity-70 mt-1 text-right">${time}</div>
             </div>
           </div>
         `;
@@ -1509,7 +1432,7 @@ INBOX_HTML = """<!DOCTYPE html>
         renderThreads();
         renderMessages();
       } catch (err) {
-        document.getElementById("messages").innerHTML = '<p class="text-sm text-red-400 text-center py-8">Failed to load messages.</p>';
+        document.getElementById("messages").innerHTML = '<p class="text-sm text-rose-400 text-center py-8">Failed to load messages.</p>';
       }
     }
 
@@ -1533,16 +1456,15 @@ INBOX_HTML = """<!DOCTYPE html>
         }
         activePeer = to_number;
         bodyInput.value = "";
-        status.textContent = "Outbound SMS sent via Telnyx!";
-        status.className = "text-xs text-emerald-400";
+        status.textContent = "Sent!";
+        status.className = "text-[11px] text-emerald-400 px-2";
         await loadMessages();
       } catch (err) {
         status.textContent = err.message || "Error sending message.";
-        status.className = "text-xs text-red-400";
+        status.className = "text-[11px] text-rose-400 px-2";
       }
     });
 
-    // Dialpad Logic
     function pressKey(k) {
       playDtmf(k);
       document.getElementById("dialInput").value += k;
@@ -1575,7 +1497,7 @@ INBOX_HTML = """<!DOCTYPE html>
           activeCallNumber = num;
           callSeconds = 0;
           btn.textContent = "Hang Up";
-          btn.className = "px-8 py-3 rounded-full bg-red-600 hover:bg-red-500 text-white font-semibold text-sm shadow-lg transition";
+          btn.className = "px-9 py-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm shadow-lg transition";
           status.textContent = `Calling ${num}... 00:00`;
           callTimer = setInterval(() => {
             callSeconds++;
@@ -1586,15 +1508,15 @@ INBOX_HTML = """<!DOCTYPE html>
           await loadCalls();
         } catch (err) {
           status.textContent = err.message || "Call failed to start.";
-          status.className = "text-center text-xs font-medium text-red-400 mt-2.5 h-4";
+          status.className = "text-center text-xs font-medium text-rose-400 mt-2.5 h-4";
         }
       } else {
         clearInterval(callTimer);
         callTimer = null;
         const duration = callSeconds;
         btn.textContent = "Call";
-        btn.className = "px-8 py-3 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-semibold text-sm shadow-lg transition";
-        status.textContent = `Call ended (${duration}s) — logged to SQLite`;
+        btn.className = "px-9 py-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-semibold text-sm shadow-lg shadow-emerald-900/30 transition";
+        status.textContent = `Call ended (${duration}s)`;
         status.className = "text-center text-xs font-medium text-emerald-400 mt-2.5 h-4";
 
         await fetch("/api/calls/log", {
@@ -1635,7 +1557,7 @@ INBOX_HTML = """<!DOCTYPE html>
         const peer = c.direction === "inbound" ? c.from_number : c.to_number;
         const label = contactsMap[peer] ? `${contactsMap[peer]} (${peer})` : peer;
         return `
-          <div class="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+          <div class="p-3 rounded-2xl bg-slate-950/60 border border-white/5 flex items-center justify-between">
             <div>
               <div class="text-sm font-semibold text-white">${escapeHtml(label)}</div>
               <div class="text-[11px] text-slate-400 capitalize">${escapeHtml(c.direction)} &bull; ${escapeHtml(c.status)} &bull; ${c.duration_sec}s</div>
@@ -1654,7 +1576,7 @@ INBOX_HTML = """<!DOCTYPE html>
         allCalls = data.calls || [];
         renderCalls();
       } catch (err) {
-        list.innerHTML = '<p class="text-xs text-red-400 text-center py-6">Failed to load calls.</p>';
+        list.innerHTML = '<p class="text-xs text-rose-400 text-center py-6">Failed to load calls.</p>';
       }
     }
 
@@ -1705,7 +1627,6 @@ INBOX_HTML = """<!DOCTYPE html>
     }
 
     refreshAll();
-    // Auto-poll every 4 seconds so real incoming Telnyx SMS appear automatically
     setInterval(loadMessages, 4000);
   </script>
 </body>
