@@ -95,7 +95,7 @@ class _DBConnection:
 def get_connection() -> _DBConnection:
     """Open a PostgreSQL connection if DATABASE_URL is set, otherwise SQLite."""
     if IS_POSTGRES:
-        return _DBConnection(psycopg2.connect(DATABASE_URL), True)
+        return _DBConnection(psycopg2.connect(DATABASE_URL, connect_timeout=5), True)
     parent_dir = os.path.dirname(DB_PATH)
     if parent_dir and not os.path.exists(parent_dir):
         os.makedirs(parent_dir, exist_ok=True)
