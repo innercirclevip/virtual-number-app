@@ -7,6 +7,8 @@ Covers:
   - Inspection: GET /api/messages to view received texts (increased to 500)
   - Voice: Live Telnyx Call Control webhook (/webhooks/telnyx/voice) with
     call forwarding & voicemail/DND handling
+  - Voice Effects Studio: Live Web Audio API mic effects (Baby, Military Radio,
+    Deep, Robot, Telephone) inside the Dialpad
 """
 
 import os
@@ -710,7 +712,7 @@ async def save_settings(payload: SettingsRequest):
 
 
 # ------------------------------------------------------------------------------
-# Modern App-Like Messaging + Dialpad + Settings Web UI
+# Modern App-Like Messaging + Dialpad + Voice Effects + Settings Web UI
 # ------------------------------------------------------------------------------
 INBOX_HTML = """<!DOCTYPE html>
 <html lang="en">
@@ -719,6 +721,7 @@ INBOX_HTML = """<!DOCTYPE html>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Virtual Number App</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
     body {
@@ -907,7 +910,7 @@ INBOX_HTML = """<!DOCTYPE html>
     </section>
   </main>
 
-  <!-- TAB 2: VISUAL DIALPAD + CALL LOG -->
+  <!-- TAB 2: VISUAL DIALPAD + VOICE EFFECTS + CALL LOG -->
   <main id="dialpadView" class="flex-1 overflow-y-auto p-4 sm:p-6 hidden">
     <div class="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6">
       <!-- Dialpad Card -->
@@ -951,8 +954,36 @@ INBOX_HTML = """<!DOCTYPE html>
         </div>
       </div>
 
-      <!-- Recent Call Log + Voicemails -->
+      <!-- Voice Effects Studio + Call Log + Voicemails -->
       <div class="space-y-4">
+        <!-- VOICE EFFECTS STUDIO -->
+        <div class="glass border border-sky-500/20 rounded-[2rem] p-5 flex flex-col shadow-2xl space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-bold text-white">Real Voice Effects</h2>
+              <p class="text-[11px] text-slate-400">True real-time pitch shifting (use headphones)</p>
+            </div>
+            <button id="micTestBtn" onclick="toggleVoicePreview()" class="px-3.5 py-1.5 rounded-full bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-300 text-xs font-semibold transition">
+              Test Voice
+            </button>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <button type="button" onclick="selectVoiceEffect('normal')" data-effect="normal" class="voice-fx-btn py-2 px-2 rounded-xl border border-sky-500/60 bg-sky-500/20 text-white text-xs font-semibold transition">Normal</button>
+            <button type="button" onclick="selectVoiceEffect('baby')" data-effect="baby" class="voice-fx-btn py-2 px-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium transition">Baby (+7)</button>
+            <button type="button" onclick="selectVoiceEffect('military')" data-effect="military" class="voice-fx-btn py-2 px-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium transition">Military Radio</button>
+            <button type="button" onclick="selectVoiceEffect('deep')" data-effect="deep" class="voice-fx-btn py-2 px-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium transition">Deep Command</button>
+            <button type="button" onclick="selectVoiceEffect('telephone')" data-effect="telephone" class="voice-fx-btn py-2 px-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium transition">Telephone</button>
+          </div>
+          <div class="space-y-1 pt-1">
+            <div class="flex items-center justify-between text-[11px] text-slate-400">
+              <span>Fine-Tune Pitch</span>
+              <span id="pitchValueLabel" class="text-sky-300 font-semibold">0 semitones</span>
+            </div>
+            <input id="pitchSlider" type="range" min="-12" max="12" step="1" value="0" oninput="onPitchSliderChange(this.value)" class="w-full accent-sky-500" />
+          </div>
+          <p id="voiceFxStatus" class="text-[11px] text-slate-400">Active preset: <span class="text-sky-300 font-semibold" id="activeFxLabel">Normal</span></p>
+        </div>
+
         <div class="glass border border-white/10 rounded-[2rem] p-5 flex flex-col shadow-2xl">
           <div class="flex items-center justify-between mb-3">
             <h2 class="text-sm font-bold text-white">Recent Calls</h2>
@@ -965,7 +996,7 @@ INBOX_HTML = """<!DOCTYPE html>
             placeholder="Filter call log..."
             class="w-full mb-3 rounded-full bg-slate-950/70 border border-white/10 px-3.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
           />
-          <div id="callsList" class="flex-1 overflow-y-auto space-y-2 max-h-[190px]">
+          <div id="callsList" class="flex-1 overflow-y-auto space-y-2 max-h-[150px]">
             <p class="text-xs text-slate-500 text-center py-6">No calls logged yet.</p>
           </div>
         </div>
@@ -975,7 +1006,7 @@ INBOX_HTML = """<!DOCTYPE html>
             <h2 class="text-sm font-bold text-white">Voicemails</h2>
             <button onclick="clearVoicemails()" class="text-[11px] px-2.5 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 transition">Clear</button>
           </div>
-          <div id="voicemailsList" class="flex-1 overflow-y-auto space-y-2 max-h-[190px]">
+          <div id="voicemailsList" class="flex-1 overflow-y-auto space-y-2 max-h-[150px]">
             <p class="text-xs text-slate-500 text-center py-4">No voicemails yet.</p>
           </div>
         </div>
@@ -1051,6 +1082,140 @@ INBOX_HTML = """<!DOCTYPE html>
     let activeCallNumber = "";
     let ringInterval = null;
     let audioCtx = null;
+
+    // -------------------------------------------------------------------------
+    // Real Voice Effects Studio (Tone.js True Pitch Shifting)
+    // -------------------------------------------------------------------------
+    let activeVoiceEffect = localStorage.getItem("voiceEffect") || "normal";
+    let isPreviewing = false;
+    let toneMic = null;
+    let pitchNode = null;
+    let toneNodes = [];
+
+    const EFFECT_CONFIG = {
+      normal:    { label: "Normal",         pitch: 0  },
+      baby:      { label: "Baby",           pitch: 7  },
+      military:  { label: "Military Radio", pitch: -1 },
+      deep:      { label: "Deep Command",   pitch: -6 },
+      telephone: { label: "Telephone",      pitch: 0  },
+    };
+
+    function updateVoiceEffectUI() {
+      if (!EFFECT_CONFIG[activeVoiceEffect]) activeVoiceEffect = "normal";
+      const cfg = EFFECT_CONFIG[activeVoiceEffect];
+      document.querySelectorAll(".voice-fx-btn").forEach(btn => {
+        const fx = btn.getAttribute("data-effect");
+        if (fx === activeVoiceEffect) {
+          btn.className = "voice-fx-btn py-2 px-2 rounded-xl border border-sky-500/60 bg-sky-500/20 text-white text-xs font-semibold transition";
+        } else {
+          btn.className = "voice-fx-btn py-2 px-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium transition";
+        }
+      });
+      const labelEl = document.getElementById("activeFxLabel");
+      if (labelEl) labelEl.textContent = cfg.label;
+      const slider = document.getElementById("pitchSlider");
+      const pitchLabel = document.getElementById("pitchValueLabel");
+      if (slider) slider.value = cfg.pitch;
+      if (pitchLabel) pitchLabel.textContent = `${cfg.pitch > 0 ? "+" : ""}${cfg.pitch} semitones`;
+    }
+
+    function onPitchSliderChange(val) {
+      const semitones = Number(val);
+      const pitchLabel = document.getElementById("pitchValueLabel");
+      if (pitchLabel) pitchLabel.textContent = `${semitones > 0 ? "+" : ""}${semitones} semitones`;
+      if (pitchNode) pitchNode.pitch = semitones;
+    }
+
+    function selectVoiceEffect(effect) {
+      activeVoiceEffect = EFFECT_CONFIG[effect] ? effect : "normal";
+      localStorage.setItem("voiceEffect", activeVoiceEffect);
+      updateVoiceEffectUI();
+      if (isPreviewing) {
+        rebuildVoiceChain();
+      }
+    }
+
+    function disposeToneChain() {
+      toneNodes.forEach(node => {
+        try { node.disconnect(); node.dispose(); } catch (e) {}
+      });
+      toneNodes = [];
+      pitchNode = null;
+    }
+
+    function rebuildVoiceChain() {
+      disposeToneChain();
+      if (!toneMic) return;
+
+      const cfg = EFFECT_CONFIG[activeVoiceEffect] || EFFECT_CONFIG.normal;
+      const slider = document.getElementById("pitchSlider");
+      const semitones = slider ? Number(slider.value) : cfg.pitch;
+
+      pitchNode = new Tone.PitchShift({
+        pitch: semitones,
+        windowSize: 0.08,
+        delayTime: 0,
+        feedback: 0,
+      });
+
+      const comp = new Tone.Compressor({ threshold: -20, ratio: 6 });
+      toneNodes.push(pitchNode, comp);
+
+      if (activeVoiceEffect === "military") {
+        const hp = new Tone.Filter(520, "highpass");
+        const lp = new Tone.Filter(2300, "lowpass");
+        const dist = new Tone.Distortion(0.18);
+        toneNodes.push(hp, lp, dist);
+        toneMic.chain(pitchNode, hp, lp, dist, comp, Tone.Destination);
+      } else if (activeVoiceEffect === "telephone") {
+        const bp = new Tone.Filter({ frequency: 1250, type: "bandpass", Q: 0.9 });
+        toneNodes.push(bp);
+        toneMic.chain(pitchNode, bp, comp, Tone.Destination);
+      } else if (activeVoiceEffect === "baby") {
+        const eq = new Tone.EQ3({ low: -5, mid: 2, high: 4 });
+        toneNodes.push(eq);
+        toneMic.chain(pitchNode, eq, comp, Tone.Destination);
+      } else if (activeVoiceEffect === "deep") {
+        const eq = new Tone.EQ3({ low: 6, mid: 0, high: -4 });
+        toneNodes.push(eq);
+        toneMic.chain(pitchNode, eq, comp, Tone.Destination);
+      } else {
+        toneMic.chain(pitchNode, comp, Tone.Destination);
+      }
+    }
+
+    async function toggleVoicePreview() {
+      const btn = document.getElementById("micTestBtn");
+      const status = document.getElementById("voiceFxStatus");
+      const cfg = EFFECT_CONFIG[activeVoiceEffect] || EFFECT_CONFIG.normal;
+
+      if (isPreviewing) {
+        disposeToneChain();
+        if (toneMic) {
+          try { toneMic.close(); toneMic.dispose(); } catch (e) {}
+          toneMic = null;
+        }
+        isPreviewing = false;
+        btn.textContent = "Test Voice";
+        btn.className = "px-3.5 py-1.5 rounded-full bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-300 text-xs font-semibold transition";
+        status.innerHTML = `Active preset: <span class="text-sky-300 font-semibold" id="activeFxLabel">${cfg.label}</span>`;
+        return;
+      }
+
+      try {
+        await Tone.start();
+        toneMic = new Tone.UserMedia();
+        await toneMic.open();
+        isPreviewing = true;
+        rebuildVoiceChain();
+        btn.textContent = "Stop Test";
+        btn.className = "px-3.5 py-1.5 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-300 text-xs font-semibold transition";
+        status.innerHTML = `<span class="text-emerald-400 font-semibold">Live pitch engine ON</span> (use headphones) • <span class="text-sky-300 font-semibold" id="activeFxLabel">${cfg.label}</span>`;
+      } catch (err) {
+        isPreviewing = false;
+        status.innerHTML = `<span class="text-rose-400">Microphone permission denied.</span>`;
+      }
+    }
 
     const DTMF_FREQS = {
       "1": [697, 1209], "2": [697, 1336], "3": [697, 1477],
@@ -1256,7 +1421,10 @@ INBOX_HTML = """<!DOCTYPE html>
           btns[k].className = "px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition";
         }
       }
-      if (tab === "dialpad") loadCalls();
+      if (tab === "dialpad") {
+        loadCalls();
+        updateVoiceEffectUI();
+      }
       if (tab === "settings") loadSettings();
     }
 
@@ -1620,6 +1788,7 @@ INBOX_HTML = """<!DOCTYPE html>
     }
 
     async function refreshAll() {
+      updateVoiceEffectUI();
       await loadContacts();
       await loadMessages();
       await loadCalls();
