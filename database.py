@@ -2141,9 +2141,15 @@ PORTAL_HTML = """<!DOCTYPE html>
     <section id="chatView" class="hidden flex-1 flex flex-col max-w-3xl w-full mx-auto">
       <div class="glass border border-white/10 rounded-[2rem] shadow-2xl flex flex-col overflow-hidden h-[580px]">
         <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-slate-950/40">
-          <div>
-            <div class="text-sm font-semibold text-white">Support Team — Clients &amp; Customers Help</div>
-            <div class="text-[11px] text-emerald-400">Online</div>
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-full bg-slate-600/80 border border-white/20 flex items-center justify-center text-sm font-bold text-white">R</div>
+            <div>
+              <div class="text-sm font-semibold text-white">Representative Walker</div>
+              <div class="text-[11px] text-slate-300 flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                sec2.representativewalker@gmail.com
+              </div>
+            </div>
           </div>
           <button onclick="logoutPortal()" class="text-xs px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 transition">Log Out</button>
         </div>
