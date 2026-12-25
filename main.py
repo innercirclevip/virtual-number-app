@@ -1356,4 +1356,9 @@ INBOX_HTML = """<!DOCTYPE html>
 @app.get("/portal", response_class=HTMLResponse)
 async def portal_ui():
     """Serve the live Clients & Customers Help portal."""
-    return HTMLResponse(content=PORTAL_HTML)
+    portal_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "portal_preview.html")
+    try:
+        with open(portal_path, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read())
+    except FileNotFoundError:
+        return HTMLResponse(content="<h1>Portal file (portal_preview.html) not found.</h1>", status_code=404)
