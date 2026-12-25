@@ -966,7 +966,7 @@ INBOX_HTML = """<!DOCTYPE html>
       <!-- Active Thread Header -->
       <div class="px-5 py-3 border-b border-white/10 glass flex items-center justify-between shrink-0 gap-2">
         <div class="flex items-center gap-3 min-w-0">
-          <div id="activeAvatar" class="w-9 h-9 rounded-full bg-gradient-to-br from-sky-500/30 to-indigo-500/30 border border-sky-400/30 flex items-center justify-center text-xs font-bold text-sky-200 shrink-0">#</div>
+          <button type="button" id="activeAvatar" onclick="handleAvatarClick()" title="New Thread / Save Contact" class="w-9 h-9 rounded-full bg-gradient-to-br from-sky-500/30 to-indigo-500/30 hover:from-sky-500/50 hover:to-indigo-500/50 border border-sky-400/30 flex items-center justify-center text-xs font-bold text-sky-200 shrink-0 transition active:scale-95 cursor-pointer">#</button>
           <div class="min-w-0">
             <div class="text-sm font-semibold text-white truncate" id="activeThreadTitle">Select or start a thread</div>
             <div class="text-[11px] text-slate-400" id="activeThreadCount"></div>
@@ -1703,6 +1703,14 @@ INBOX_HTML = """<!DOCTYPE html>
       num.focus();
       renderThreads();
       renderMessages();
+    }
+
+    function handleAvatarClick() {
+      if (activePeer) {
+        promptSaveContact();
+      } else {
+        startNewThread();
+      }
     }
 
     async function loadMessages() {
