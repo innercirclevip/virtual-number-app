@@ -1053,9 +1053,6 @@ INBOX_HTML = """<!DOCTYPE html>
       <button id="tabDialpadBtn" onclick="switchTab('dialpad')" class="px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition">
         Dialpad
       </button>
-      <button id="tabPortalBtn" onclick="switchTab('portal')" class="px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition">
-        Portal
-      </button>
       <button id="tabSettingsBtn" onclick="switchTab('settings')" class="px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition">
         Settings
       </button>
@@ -1360,16 +1357,15 @@ INBOX_HTML = """<!DOCTYPE html>
       const views = {
         inbox: document.getElementById("inboxView"),
         dialpad: document.getElementById("dialpadView"),
-        portal: document.getElementById("portalView"),
         settings: document.getElementById("settingsView"),
       };
       const btns = {
         inbox: document.getElementById("tabInboxBtn"),
         dialpad: document.getElementById("tabDialpadBtn"),
-        portal: document.getElementById("tabPortalBtn"),
         settings: document.getElementById("tabSettingsBtn"),
       };
       for (const k of Object.keys(views)) {
+        if (!views[k] || !btns[k]) continue;
         if (k === tab) {
           views[k].classList.remove("hidden");
           btns[k].className = "px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-xs font-semibold shadow-sm transition";
@@ -1382,7 +1378,6 @@ INBOX_HTML = """<!DOCTYPE html>
         loadCalls();
         updateVoiceEffectUI();
       }
-      if (tab === "portal") loadAgentPortal();
       if (tab === "settings") loadSettings();
     }
     async function loadAgentPortal() {
@@ -1465,11 +1460,338 @@ INBOX_HTML = """<!DOCTYPE html>
     }
 
     function updateVoiceEffectUI() {}
-    async function loadContacts() {}
-    async function loadMessages() {}
-    async function loadCalls() {}
-    async function loadVoicemails() {}
-    async function loadSettings() {}
+
+    let allMessages = [];
+    let allContacts = {};
+    let allCalls = [];
+    let activeThread = null;
+    let activeCallSid = null;
+    let activeCallControlId = null;
+
+    function formatContact(num) {
+      return allContacts[num] ? `${allContacts[num]} (${num})` : num;
+    }
+
+    function otherParty(msg) {
+      const myNum = "+12024577154";
+      return msg.direction === "inbound" ? msg.from_number : msg.to_number;
+    }
+
+    async function loadContacts() {
+      try {
+        const res = await fetch("/api/contacts");
+        if (!res.ok) return;
+        const data = await res.json();
+        allContacts = {};
+        (data.contacts || []).forEach(c => {
+          allContacts[c.phone_number] = c.name;
+        });
+        renderThreads();
+        renderActiveThread();
+      } catch (e) {}
+    }
+
+    async function loadMessages() {
+      try {
+        const res = await fetch("/api/messages");
+        if (!res.ok) return;
+        const data = await res.json();
+        allMessages = data.messages || [];
+        renderThreads();
+        renderActiveThread();
+      } catch (e) {}
+    }
+
+    function renderThreads() {
+      const list = document.getElementById("threadsList");
+      if (!list) return;
+      const q = (document.getElementById("threadSearch")?.value || "").toLowerCase();
+      const map = new Map();
+      allMessages.forEach(m => {
+        const party = otherParty(m);
+        if (!party) return;
+        if (!map.has(party)) map.set(party, { number: party, last: m, count: 0 });
+        map.get(party).count++;
+      });
+      const threads = Array.from(map.values()).filter(t => {
+        const name = (allContacts[t.number] || "").toLowerCase();
+        return !q || t.number.toLowerCase().includes(q) || name.includes(q) || (t.last.body || "").toLowerCase().includes(q);
+      });
+      if (!threads.length) {
+        list.innerHTML = '<p class="text-xs text-slate-500 p-4 text-center">No conversations yet.</p>';
+        return;
+      }
+      if (!activeThread) activeThread = threads[0].number;
+      list.innerHTML = threads.map(t => {
+        const isActive = t.number === activeThread;
+        const label = allContacts[t.number] || t.number;
+        const time = new Date(t.last.received_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        return `<button onclick="selectThread('${escapeHtml(t.number)}')" class="w-full text-left px-3.5 py-3 hover:bg-white/5 transition ${isActive ? 'bg-sky-500/15 border-l-2 border-sky-400' : ''}">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-white truncate">${escapeHtml(label)}</span>
+            <span class="text-[10px] text-slate-400 shrink-0">${time}</span>
+          </div>
+          <p class="text-[11px] text-slate-400 truncate mt-0.5">${escapeHtml(t.last.body)}</p>
+        </button>`;
+      }).join("");
+    }
+
+    function selectThread(num) {
+      activeThread = num;
+      const toInput = document.getElementById("toNumber");
+      if (toInput) toInput.value = num;
+      renderThreads();
+      renderActiveThread();
+    }
+
+    function startNewThread() {
+      const num = prompt("Enter phone number (e.g. +13235550100):");
+      if (!num || !num.trim()) return;
+      selectThread(num.trim());
+    }
+
+    function handleAvatarClick() {
+      if (activeThread) promptSaveContact();
+      else startNewThread();
+    }
+
+    async function promptSaveContact() {
+      if (!activeThread) return;
+      const name = prompt(`Save name for ${activeThread}:`, allContacts[activeThread] || "");
+      if (!name || !name.trim()) return;
+      await fetch("/api/contacts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone_number: activeThread, name: name.trim() }),
+      });
+      await loadContacts();
+    }
+
+    async function deleteActiveThread() {
+      if (!activeThread) return;
+      if (!confirm(`Delete all messages with ${activeThread}?`)) return;
+      await fetch(`/api/threads/${encodeURIComponent(activeThread)}`, { method: "DELETE" });
+      activeThread = null;
+      await loadMessages();
+    }
+
+    function renderActiveThread() {
+      const box = document.getElementById("messages");
+      const title = document.getElementById("activeThreadTitle");
+      const count = document.getElementById("activeThreadCount");
+      const avatar = document.getElementById("activeAvatar");
+      const renameBtn = document.getElementById("renameBtn");
+      const deleteBtn = document.getElementById("deleteThreadBtn");
+      if (!box) return;
+
+      if (!activeThread) {
+        if (title) title.textContent = "Select or start a thread";
+        if (count) count.textContent = "";
+        if (avatar) avatar.textContent = "#";
+        if (renameBtn) renameBtn.classList.add("hidden");
+        if (deleteBtn) deleteBtn.classList.add("hidden");
+        box.innerHTML = '<p class="text-sm text-slate-400 text-center py-8">No conversation selected. Click <b>+ New</b> or send a message below.</p>';
+        return;
+      }
+
+      const msgs = allMessages.filter(m => otherParty(m) === activeThread).slice().reverse();
+      const label = allContacts[activeThread] || activeThread;
+      if (title) title.textContent = label;
+      if (count) count.textContent = `${msgs.length} message${msgs.length === 1 ? "" : "s"}`;
+      if (avatar) avatar.textContent = label.replace(/[^a-zA-Z0-9]/g, "").slice(0, 2).toUpperCase() || "#";
+      if (renameBtn) renameBtn.classList.remove("hidden");
+      if (deleteBtn) deleteBtn.classList.remove("hidden");
+
+      if (!msgs.length) {
+        box.innerHTML = '<p class="text-sm text-slate-400 text-center py-8">No messages yet. Say hello below!</p>';
+        return;
+      }
+
+      box.innerHTML = msgs.map(m => {
+        const isOut = m.direction === "outbound";
+        const align = isOut ? "justify-end" : "justify-start";
+        const bubble = isOut
+          ? "bg-gradient-to-br from-sky-500 to-indigo-600 text-white rounded-3xl rounded-br-md"
+          : "bg-slate-800/90 border border-white/10 text-slate-100 rounded-3xl rounded-bl-md";
+        const time = new Date(m.received_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        return `<div class="flex ${align}"><div class="max-w-[78%] px-4 py-2.5 ${bubble} text-sm">${escapeHtml(m.body)}<div class="text-[10px] opacity-70 mt-1 text-right">${time}</div></div></div>`;
+      }).join("");
+      box.scrollTop = box.scrollHeight;
+    }
+
+    document.getElementById("sendForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const toInput = document.getElementById("toNumber");
+      const bodyInput = document.getElementById("messageBody");
+      const status = document.getElementById("statusText");
+      const to_number = toInput.value.trim();
+      const body = bodyInput.value.trim();
+      if (!to_number || !body) return;
+      if (status) {
+        status.textContent = "Sending...";
+        status.classList.remove("hidden");
+      }
+      try {
+        const res = await fetch("/api/messages/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ to_number, body }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          if (status) status.textContent = err.detail || "Failed to send.";
+          return;
+        }
+        bodyInput.value = "";
+        activeThread = to_number;
+        if (status) {
+          status.textContent = "Sent!";
+          setTimeout(() => status.classList.add("hidden"), 2000);
+        }
+        await loadMessages();
+      } catch (ex) {
+        if (status) status.textContent = "Network error sending message.";
+      }
+    });
+
+    function pressKey(k) {
+      const inp = document.getElementById("dialInput");
+      if (inp) inp.value += k;
+    }
+
+    function backspaceKey() {
+      const inp = document.getElementById("dialInput");
+      if (inp) inp.value = "";
+    }
+
+    async function toggleCall() {
+      const btn = document.getElementById("callBtn");
+      const status = document.getElementById("callStatus");
+      const to_number = (document.getElementById("dialInput")?.value || "").trim();
+      if (activeCallControlId) {
+        await fetch("/api/calls/hangup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ call_control_id: activeCallControlId }),
+        });
+        activeCallControlId = null;
+        if (btn) { btn.textContent = "Call"; }
+        if (status) status.textContent = "Call ended.";
+        loadCalls();
+        return;
+      }
+      if (!to_number) return;
+      if (status) status.textContent = "Dialing...";
+      const res = await fetch("/api/calls/outbound", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to_number }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        if (status) status.textContent = err.detail || "Call failed.";
+        return;
+      }
+      const data = await res.json();
+      activeCallControlId = data.call_control_id || null;
+      if (btn) btn.textContent = "Hang Up";
+      if (status) status.textContent = `Calling ${to_number}...`;
+      loadCalls();
+    }
+
+    async function loadCalls() {
+      try {
+        const res = await fetch("/api/calls");
+        if (!res.ok) return;
+        const data = await res.json();
+        allCalls = data.calls || [];
+        renderCalls();
+      } catch (e) {}
+    }
+
+    function renderCalls() {
+      const list = document.getElementById("callsList");
+      if (!list) return;
+      const q = (document.getElementById("callSearch")?.value || "").toLowerCase();
+      const filtered = allCalls.filter(c =>
+        !q || (c.from_number || "").toLowerCase().includes(q) || (c.to_number || "").toLowerCase().includes(q)
+      );
+      if (!filtered.length) {
+        list.innerHTML = '<p class="text-xs text-slate-500 text-center py-6">No calls logged yet.</p>';
+        return;
+      }
+      list.innerHTML = filtered.map(c => {
+        const num = c.direction === "inbound" ? c.from_number : c.to_number;
+        const time = new Date(c.started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        return `<div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-950/50 border border-white/5 text-xs">
+          <div>
+            <div class="font-semibold text-white">${escapeHtml(num)}</div>
+            <div class="text-[10px] text-slate-400">${escapeHtml(c.direction)} &bull; ${escapeHtml(c.status)}</div>
+          </div>
+          <span class="text-[10px] text-slate-400">${time}</span>
+        </div>`;
+      }).join("");
+    }
+
+    async function clearCallLog() {
+      await fetch("/api/calls", { method: "DELETE" });
+      loadCalls();
+    }
+
+    async function loadVoicemails() {
+      try {
+        const res = await fetch("/api/voicemails");
+        if (!res.ok) return;
+        const data = await res.json();
+        const vms = data.voicemails || [];
+        const list = document.getElementById("voicemailsList");
+        if (!list) return;
+        if (!vms.length) {
+          list.innerHTML = '<p class="text-xs text-slate-500 text-center py-4">No voicemails yet.</p>';
+          return;
+        }
+        list.innerHTML = vms.map(v => `<div class="p-2.5 rounded-xl bg-slate-950/50 border border-white/5 text-xs space-y-1">
+          <div class="flex justify-between font-semibold text-white"><span>${escapeHtml(v.from_number)}</span><span class="text-[10px] text-slate-400">${v.duration_sec}s</span></div>
+          <p class="text-[11px] text-slate-300">${escapeHtml(v.transcript)}</p>
+          ${v.audio_url ? `<audio controls src="${escapeHtml(v.audio_url)}" class="w-full h-7 mt-1"></audio>` : ""}
+        </div>`).join("");
+      } catch (e) {}
+    }
+
+    async function clearVoicemails() {
+      await fetch("/api/voicemails", { method: "DELETE" });
+      loadVoicemails();
+    }
+
+    async function loadSettings() {
+      try {
+        const res = await fetch("/api/settings");
+        if (!res.ok) return;
+        const data = await res.json();
+        document.getElementById("settingDnd").checked = !!data.dnd;
+        document.getElementById("settingForward").value = data.forward_number || "";
+        document.getElementById("settingAutoReply").value = data.auto_reply || "";
+      } catch (e) {}
+    }
+
+    async function saveSettings() {
+      const payload = {
+        dnd: document.getElementById("settingDnd").checked,
+        forward_number: document.getElementById("settingForward").value.trim(),
+        auto_reply: document.getElementById("settingAutoReply").value.trim(),
+        app_pin: document.getElementById("settingPin").value.trim(),
+      };
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const st = document.getElementById("settingsStatus");
+      if (st) {
+        st.textContent = res.ok ? "Settings saved!" : "Error saving settings.";
+        setTimeout(() => st.textContent = "", 2500);
+      }
+    }
 
     async function unlockApp(e) {
       e.preventDefault();
@@ -1508,16 +1830,10 @@ INBOX_HTML = """<!DOCTYPE html>
       await loadMessages();
       await loadCalls();
       await loadVoicemails();
-      await loadAgentPortal();
     }
 
     updateVoiceEffectUI();
     setInterval(loadMessages, 4000);
-    setInterval(() => {
-      if (!document.getElementById("portalView").classList.contains("hidden")) {
-        loadAgentPortal();
-      }
-    }, 4000);
   </script>
 </body>
 </html>
