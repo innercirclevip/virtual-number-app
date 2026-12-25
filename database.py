@@ -189,7 +189,7 @@ def init_db() -> None:
         conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('dnd', 'false')")
         conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('forward_number', '')")
         conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('auto_reply', '')")
-        conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('app_pin', '1234')")
+        conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('app_pin', '1524')")
         conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('portal_access_code', 'HELP2027')")
         conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('portal_pending_amount', '$0.00')")
         existing_portal = conn.execute(

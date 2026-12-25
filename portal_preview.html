@@ -39,10 +39,9 @@
         <p class="text-[11px] text-slate-400 truncate">Representative Walker &bull; sec2.representativewalker@gmail.com</p>
       </div>
     </div>
-    <div class="flex items-center gap-1.5 bg-slate-950/60 p-1 rounded-2xl border border-white/10 shrink-0">
-      <button id="navLoginBtn" onclick="showView('login')" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-xs font-semibold transition">Portal</button>
-      <button id="navChatBtn" onclick="showView('chat')" class="px-3 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition">Chat</button>
-      <button id="navAgentBtn" onclick="showView('agent')" class="px-3 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition">Agent</button>
+    <div class="flex items-center gap-1.5 bg-slate-950/60 px-3 py-1.5 rounded-2xl border border-white/10 shrink-0">
+      <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+      <span id="headerStatusLabel" class="text-[11px] font-semibold text-emerald-300">Client Support</span>
     </div>
   </header>
 
@@ -216,6 +215,8 @@
     const attachments = { client: null, agent: null };
     const recorders = { client: null, agent: null };
     let currentAccessCode = "HELP2027";
+    let isUnlocked = false;
+    const isAgentMode = new URLSearchParams(window.location.search).get("mode") === "agent";
     let localMessages = [
       {
         sender: "agent",
@@ -233,13 +234,20 @@
     }
 
     function showView(view) {
+      if (view === "chat" && !isUnlocked) {
+        view = "login";
+      }
+      if (view === "agent" && !isAgentMode) {
+        view = isUnlocked ? "chat" : "login";
+      }
       ["login", "chat", "agent"].forEach((v) => {
-        document.getElementById(v + "View").classList.toggle("hidden", v !== view);
-        const btn = document.getElementById("nav" + v.charAt(0).toUpperCase() + v.slice(1) + "Btn");
-        btn.className = v === view
-          ? "px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-xs font-semibold transition"
-          : "px-3 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition";
+        const el = document.getElementById(v + "View");
+        if (el) el.classList.toggle("hidden", v !== view);
       });
+      const label = document.getElementById("headerStatusLabel");
+      if (label) {
+        label.textContent = view === "agent" ? "Agent Dashboard" : "Client Support";
+      }
       renderMessages();
     }
 
@@ -423,6 +431,7 @@
       const err = document.getElementById("loginError");
       const entered = (input.value || "").trim().toUpperCase();
       if (entered === currentAccessCode || entered === "HELP2027") {
+        isUnlocked = true;
         err.classList.add("hidden");
         showView("chat");
       } else {
@@ -430,7 +439,11 @@
       }
     }
 
-    renderMessages();
+    if (isAgentMode) {
+      showView("agent");
+    } else {
+      showView("login");
+    }
     syncPortalState();
     setInterval(syncPortalState, 5000);
   </script>
