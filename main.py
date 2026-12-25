@@ -8,17 +8,19 @@ Covers:
   - Voice: Live Telnyx Call Control webhook (/webhooks/telnyx/voice) with
     call forwarding & voicemail/DND handling
   - Voice Effects Studio: Live Web Audio API mic effects (Baby, Military Radio,
-    Deep, Robot, Telephone) inside the Dialpad
+    Deep, Telephone) inside the Dialpad
+  - Step 4: Server-side session auth cookie + Installable Mobile PWA
 """
 
 import os
 import json
+import secrets
 import sqlite3
 import urllib.request
 import urllib.error
 from datetime import datetime, timezone
-from fastapi import FastAPI, Request, HTTPException, Header
-from fastapi.responses import Response, HTMLResponse
+from fastapi import FastAPI, Request, HTTPException, Header, Depends
+from fastapi.responses import Response, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from twilio.request_validator import RequestValidator
 from dotenv import load_dotenv
@@ -36,7 +38,17 @@ PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
 TELNYX_API_KEY = os.getenv("TELNYX_API_KEY", "").strip()
 TELNYX_FROM_NUMBER = os.getenv("TELNYX_FROM_NUMBER", "+12024577154").strip()
 
+SESSION_COOKIE = "vn_session"
+ACTIVE_SESSIONS: set[str] = set()
+
 app = FastAPI(title="Virtual Number App")
+
+
+def require_auth(request: Request) -> None:
+    """Block unauthenticated API calls when the user hasn't unlocked with PIN."""
+    token = request.cookies.get(SESSION_COOKIE, "")
+    if not token or token not in ACTIVE_SESSIONS:
+        raise HTTPException(status_code=401, detail="Unauthorized. Please unlock with your PIN.")
 
 
 # ------------------------------------------------------------------------------
@@ -134,17 +146,42 @@ def get_routing_settings() -> dict:
 
 
 # ------------------------------------------------------------------------------
-# Health Check
+# Health Check & PWA Manifest
 # ------------------------------------------------------------------------------
 @app.get("/health")
 async def health_check():
     return {"status": "ok"}
 
 
+@app.get("/manifest.json")
+async def pwa_manifest():
+    """Serve Web App Manifest so the app is installable on iOS/Android."""
+    return JSONResponse({
+        "name": "Virtual Number App",
+        "short_name": "Virtual Number",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#050814",
+        "theme_color": "#0ea5e9",
+        "icons": [
+            {
+                "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='44' fill='%230ea5e9'/%3E%3Cpath d='M56 62h80a16 16 0 0116 16v40a16 16 0 01-16 16H94l-26 20v-20H56a16 16 0 01-16-16V78a16 16 0 0116-16z' fill='white'/%3E%3C/svg%3E",
+                "sizes": "192x192",
+                "type": "image/svg+xml",
+            },
+            {
+                "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230ea5e9'/%3E%3Cpath d='M144 160h224a40 40 0 0140 40v112a40 40 0 01-40 40H252l-68 52v-52h-40a40 40 0 01-40-40V200a40 40 0 0140-40z' fill='white'/%3E%3C/svg%3E",
+                "sizes": "512x512",
+                "type": "image/svg+xml",
+            },
+        ],
+    })
+
+
 # ------------------------------------------------------------------------------
 # Inspection Endpoint: GET /api/messages (Increased limit to 500)
 # ------------------------------------------------------------------------------
-@app.get("/api/messages")
+@app.get("/api/messages", dependencies=[Depends(require_auth)])
 async def list_messages():
     """Return the latest 500 messages (newest first)."""
     conn = get_connection()
@@ -289,7 +326,7 @@ async def telnyx_voice_webhook(request: Request):
         )
 
     elif event_type == "call.recording.saved":
-        # Save the real audio URL from Telnyx into SQLite
+        # Save the real audio URL from Telnyx into DB
         recording_urls = call.get("recording_urls", {}) or {}
         audio_url = recording_urls.get("mp3") or recording_urls.get("wav") or ""
         duration_sec = int(call.get("duration_secs") or 0)
@@ -318,7 +355,7 @@ async def telnyx_voice_webhook(request: Request):
 
 
 # ------------------------------------------------------------------------------
-# Milestone 2: Send Outbound SMS (Telnyx Live + SQLite Persistence)
+# Milestone 2: Send Outbound SMS (Telnyx Live + DB Persistence)
 # ------------------------------------------------------------------------------
 class SendMessageRequest(BaseModel):
     to_number: str
@@ -326,9 +363,9 @@ class SendMessageRequest(BaseModel):
     from_number: str = TELNYX_FROM_NUMBER
 
 
-@app.post("/api/messages/send")
+@app.post("/api/messages/send", dependencies=[Depends(require_auth)])
 async def send_message(payload: SendMessageRequest):
-    """Send an outbound SMS via Telnyx (if TELNYX_API_KEY is set) and save to SQLite."""
+    """Send an outbound SMS via Telnyx (if TELNYX_API_KEY is set) and save to DB."""
     to_num = payload.to_number.strip()
     body_text = payload.body.strip()
     from_num = payload.from_number.strip() or TELNYX_FROM_NUMBER
@@ -369,9 +406,9 @@ async def send_message(payload: SendMessageRequest):
     }
 
 
-@app.post("/api/messages/simulate-inbound")
+@app.post("/api/messages/simulate-inbound", dependencies=[Depends(require_auth)])
 async def simulate_inbound(payload: SendMessageRequest):
-    """Simulate an incoming SMS from the UI (saved to SQLite without PowerShell)."""
+    """Simulate an incoming SMS from the UI (saved to DB without PowerShell)."""
     from_num = payload.to_number.strip()
     body_text = payload.body.strip()
     to_num = payload.from_number.strip() or "+13235550199"
@@ -448,7 +485,7 @@ class HangupCallRequest(BaseModel):
     call_control_id: str
 
 
-@app.post("/api/calls/hangup")
+@app.post("/api/calls/hangup", dependencies=[Depends(require_auth)])
 async def hangup_live_call(payload: HangupCallRequest):
     """Disconnect a live outbound/inbound call via Telnyx Call Control."""
     if not payload.call_control_id.strip():
@@ -457,7 +494,7 @@ async def hangup_live_call(payload: HangupCallRequest):
     return {"status": "hung_up", "call_control_id": payload.call_control_id}
 
 
-@app.post("/api/calls/outbound")
+@app.post("/api/calls/outbound", dependencies=[Depends(require_auth)])
 async def place_outbound_call(payload: OutboundCallRequest):
     """Place a real outbound call via Telnyx Call Control API."""
     to_num = payload.to_number.strip()
@@ -524,7 +561,7 @@ async def place_outbound_call(payload: OutboundCallRequest):
     }
 
 
-@app.get("/api/calls")
+@app.get("/api/calls", dependencies=[Depends(require_auth)])
 async def list_calls():
     """Return the latest 100 calls."""
     conn = get_connection()
@@ -537,7 +574,7 @@ async def list_calls():
         conn.close()
 
 
-@app.post("/api/calls/log")
+@app.post("/api/calls/log", dependencies=[Depends(require_auth)])
 async def log_call(payload: CallLogRequest):
     """Log a simulated outbound or inbound call."""
     to_num = payload.to_number.strip()
@@ -591,8 +628,8 @@ class VoicemailRequest(BaseModel):
 
 
 @app.post("/api/auth/login")
-async def login_with_pin(payload: LoginRequest):
-    """Verify the 4-digit app PIN stored in the database (default: 1234)."""
+async def login_with_pin(payload: LoginRequest, response: Response):
+    """Verify the app PIN and issue an HttpOnly session cookie."""
     conn = get_connection()
     try:
         row = conn.execute("SELECT value FROM settings WHERE key = 'app_pin'").fetchone()
@@ -601,10 +638,28 @@ async def login_with_pin(payload: LoginRequest):
         conn.close()
     if payload.pin.strip() != saved_pin:
         raise HTTPException(status_code=401, detail="Incorrect PIN")
+    token = secrets.token_urlsafe(32)
+    ACTIVE_SESSIONS.add(token)
+    response.set_cookie(
+        key=SESSION_COOKIE,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        max_age=60 * 60 * 24 * 7,
+    )
     return {"status": "unlocked"}
 
 
-@app.get("/api/voicemails")
+@app.post("/api/auth/logout")
+async def logout(request: Request, response: Response):
+    """Clear the session cookie and invalidate the token."""
+    token = request.cookies.get(SESSION_COOKIE, "")
+    ACTIVE_SESSIONS.discard(token)
+    response.delete_cookie(SESSION_COOKIE)
+    return {"status": "locked"}
+
+
+@app.get("/api/voicemails", dependencies=[Depends(require_auth)])
 async def list_voicemails():
     """Return latest voicemails."""
     conn = get_connection()
@@ -615,7 +670,7 @@ async def list_voicemails():
         conn.close()
 
 
-@app.post("/api/voicemails")
+@app.post("/api/voicemails", dependencies=[Depends(require_auth)])
 async def add_voicemail(payload: VoicemailRequest):
     """Save a simulated voicemail message."""
     conn = get_connection()
@@ -638,7 +693,7 @@ async def add_voicemail(payload: VoicemailRequest):
     return {"status": "saved"}
 
 
-@app.delete("/api/voicemails")
+@app.delete("/api/voicemails", dependencies=[Depends(require_auth)])
 async def clear_voicemails():
     """Clear all voicemails."""
     conn = get_connection()
@@ -650,7 +705,7 @@ async def clear_voicemails():
     return {"status": "cleared"}
 
 
-@app.get("/api/contacts")
+@app.get("/api/contacts", dependencies=[Depends(require_auth)])
 async def list_contacts():
     """Return all saved contacts."""
     conn = get_connection()
@@ -661,7 +716,7 @@ async def list_contacts():
         conn.close()
 
 
-@app.post("/api/contacts")
+@app.post("/api/contacts", dependencies=[Depends(require_auth)])
 async def save_contact(payload: ContactRequest):
     """Create or update a contact name for a phone number."""
     phone = payload.phone_number.strip()
@@ -684,7 +739,7 @@ async def save_contact(payload: ContactRequest):
     return {"status": "saved", "phone_number": phone, "name": name}
 
 
-@app.delete("/api/threads/{phone_number}")
+@app.delete("/api/threads/{phone_number}", dependencies=[Depends(require_auth)])
 async def delete_thread(phone_number: str):
     """Delete all messages in a conversation thread."""
     conn = get_connection()
@@ -699,7 +754,7 @@ async def delete_thread(phone_number: str):
     return {"status": "deleted", "phone_number": phone_number}
 
 
-@app.delete("/api/calls")
+@app.delete("/api/calls", dependencies=[Depends(require_auth)])
 async def clear_calls():
     """Clear all call logs."""
     conn = get_connection()
@@ -711,7 +766,7 @@ async def clear_calls():
     return {"status": "cleared"}
 
 
-@app.get("/api/settings")
+@app.get("/api/settings", dependencies=[Depends(require_auth)])
 async def get_settings():
     """Return current routing rules."""
     conn = get_connection()
@@ -728,7 +783,7 @@ async def get_settings():
         conn.close()
 
 
-@app.post("/api/settings")
+@app.post("/api/settings", dependencies=[Depends(require_auth)])
 async def save_settings(payload: SettingsRequest):
     """Update routing rules."""
     conn = get_connection()
@@ -764,6 +819,11 @@ INBOX_HTML = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0ea5e9" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Virtual Number" />
+  <link rel="manifest" href="/manifest.json" />
   <title>Virtual Number App</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
@@ -1343,8 +1403,9 @@ INBOX_HTML = """<!DOCTYPE html>
       }
     }
 
-    function lockApp() {
+    async function lockApp() {
       stopRingtone();
+      try { await fetch("/api/auth/logout", { method: "POST" }); } catch (e) {}
       document.getElementById("lockScreen").classList.remove("hidden");
       document.getElementById("pinInput").focus();
     }
@@ -1415,6 +1476,7 @@ INBOX_HTML = """<!DOCTYPE html>
       const list = document.getElementById("voicemailsList");
       try {
         const res = await fetch("/api/voicemails");
+        if (res.status === 401) return;
         const data = await res.json();
         const vms = data.voicemails || [];
         if (vms.length === 0) {
@@ -1485,6 +1547,7 @@ INBOX_HTML = """<!DOCTYPE html>
     async function loadContacts() {
       try {
         const res = await fetch("/api/contacts");
+        if (res.status === 401) return;
         const data = await res.json();
         contactsMap = {};
         for (const c of (data.contacts || [])) {
@@ -1645,6 +1708,7 @@ INBOX_HTML = """<!DOCTYPE html>
     async function loadMessages() {
       try {
         const res = await fetch("/api/messages");
+        if (res.status === 401) return;
         const data = await res.json();
         allMessages = data.messages || [];
         renderThreads();
@@ -1800,6 +1864,7 @@ INBOX_HTML = """<!DOCTYPE html>
       const list = document.getElementById("callsList");
       try {
         const res = await fetch("/api/calls");
+        if (res.status === 401) return;
         const data = await res.json();
         allCalls = data.calls || [];
         renderCalls();
@@ -1817,6 +1882,7 @@ INBOX_HTML = """<!DOCTYPE html>
     async function loadSettings() {
       try {
         const res = await fetch("/api/settings");
+        if (res.status === 401) return;
         const data = await res.json();
         document.getElementById("settingDnd").checked = !!data.dnd;
         document.getElementById("settingForward").value = data.forward_number || "";
@@ -1855,7 +1921,7 @@ INBOX_HTML = """<!DOCTYPE html>
       await loadVoicemails();
     }
 
-    refreshAll();
+    updateVoiceEffectUI();
     setInterval(loadMessages, 4000);
   </script>
 </body>
