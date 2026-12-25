@@ -270,13 +270,49 @@ async def telnyx_voice_webhook(request: Request):
                 call_control_id,
                 "speak",
                 {
-                    "payload": "Thank you for calling. I'm busy right now, but I will reach out to you later. Goodbye.",
+                    "payload": "Thank you for calling. Please leave a message after the tone.",
                     "voice": "female",
                     "language": "en-US",
                 },
             )
 
     elif event_type == "call.speak.ended":
+        # Start real voicemail recording after greeting finishes
+        telnyx_call_action(
+            call_control_id,
+            "record_start",
+            {
+                "format": "mp3",
+                "channels": "single",
+                "play_beep": True,
+                "max_length": 120,
+            },
+        )
+
+    elif event_type == "call.recording.saved":
+        # Save the real audio URL from Telnyx into SQLite
+        recording_urls = call.get("recording_urls", {}) or {}
+        audio_url = recording_urls.get("mp3") or recording_urls.get("wav") or ""
+        duration_sec = int(call.get("duration_secs") or 0)
+        if audio_url:
+            conn = sqlite3.connect(DB_PATH)
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO voicemails (from_number, duration_sec, transcript, audio_url, created_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        from_number,
+                        duration_sec,
+                        "Recorded voicemail audio",
+                        audio_url,
+                        datetime.now(timezone.utc).isoformat(),
+                    ),
+                )
+                conn.commit()
+            finally:
+                conn.close()
         telnyx_call_action(call_control_id, "hangup")
 
     return {"status": "ok", "event_type": event_type}
@@ -409,9 +445,22 @@ class OutboundCallRequest(BaseModel):
     from_number: str = TELNYX_FROM_NUMBER
 
 
+class HangupCallRequest(BaseModel):
+    call_control_id: str
+
+
+@app.post("/api/calls/hangup")
+async def hangup_live_call(payload: HangupCallRequest):
+    """Disconnect a live outbound/inbound call via Telnyx Call Control."""
+    if not payload.call_control_id.strip():
+        return {"status": "ignored"}
+    telnyx_call_action(payload.call_control_id.strip(), "hangup")
+    return {"status": "hung_up", "call_control_id": payload.call_control_id}
+
+
 @app.post("/api/calls/outbound")
 async def place_outbound_call(payload: OutboundCallRequest):
-    """Place a real outbound call using the Telnyx Call Control API."""
+    """Place a real outbound call via Telnyx Call Control API."""
     to_num = payload.to_number.strip()
     from_num = payload.from_number.strip() or TELNYX_FROM_NUMBER
     if not to_num:
@@ -419,7 +468,7 @@ async def place_outbound_call(payload: OutboundCallRequest):
     if not TELNYX_API_KEY:
         raise HTTPException(
             status_code=400,
-            detail="TELNYX_API_KEY is missing. Add it to your .env or Render Environment.",
+            detail="TELNYX_API_KEY is missing. Set it in your environment variables.",
         )
 
     connection_id = os.getenv("TELNYX_CONNECTION_ID", "").strip()
@@ -1080,6 +1129,7 @@ INBOX_HTML = """<!DOCTYPE html>
     let callTimer = null;
     let callSeconds = 0;
     let activeCallNumber = "";
+    let activeCallControlId = "";
     let ringInterval = null;
     let audioCtx = null;
 
@@ -1377,6 +1427,9 @@ INBOX_HTML = """<!DOCTYPE html>
         }
         list.innerHTML = vms.map(v => {
           const time = new Date(v.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          const audioPlayer = v.audio_url
+            ? `<audio controls class="w-full h-8 mt-1.5" src="${escapeHtml(v.audio_url)}"></audio>`
+            : "";
           return `
             <div class="p-3 rounded-2xl bg-slate-950/60 border border-white/5 space-y-1">
               <div class="flex items-center justify-between">
@@ -1384,6 +1437,7 @@ INBOX_HTML = """<!DOCTYPE html>
                 <span class="text-[10px] text-slate-500">${time} &bull; ${v.duration_sec}s</span>
               </div>
               <p class="text-xs text-slate-300 leading-relaxed">${escapeHtml(v.transcript)}</p>
+              ${audioPlayer}
             </div>
           `;
         }).join("");
@@ -1661,6 +1715,8 @@ INBOX_HTML = """<!DOCTYPE html>
             const errData = await res.json().catch(() => ({}));
             throw new Error(errData.detail || `Call failed (${res.status})`);
           }
+          const callData = await res.json().catch(() => ({}));
+          activeCallControlId = callData.call_control_id || "";
           playTonePair(440, 480, 0.25);
           activeCallNumber = num;
           callSeconds = 0;
@@ -1682,6 +1738,14 @@ INBOX_HTML = """<!DOCTYPE html>
         clearInterval(callTimer);
         callTimer = null;
         const duration = callSeconds;
+        if (activeCallControlId) {
+          fetch("/api/calls/hangup", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ call_control_id: activeCallControlId }),
+          }).catch(() => {});
+          activeCallControlId = "";
+        }
         btn.textContent = "Call";
         btn.className = "px-9 py-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-semibold text-sm shadow-lg shadow-emerald-900/30 transition";
         status.textContent = `Call ended (${duration}s)`;

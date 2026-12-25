@@ -75,10 +75,16 @@ def init_db() -> None:
                 from_number TEXT NOT NULL,
                 duration_sec INTEGER DEFAULT 12,
                 transcript TEXT NOT NULL,
+                audio_url TEXT DEFAULT '',
                 created_at TEXT NOT NULL
             )
             """
         )
+        # Ensure existing databases get the audio_url column safely
+        try:
+            conn.execute("ALTER TABLE voicemails ADD COLUMN audio_url TEXT DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
         # Default routing & security rules
         conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('dnd', 'false')")
         conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('forward_number', '')")
