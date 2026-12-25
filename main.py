@@ -2077,3 +2077,12 @@ async def portal_ui():
 </html>""",
             status_code=200,
         )
+
+
+# Mount Aura AI app at /aura so everything runs on one single Render service
+try:
+    from aura_server import app as aura_app
+    app.mount("/aura", aura_app)
+    print("[AURA] Mounted successfully at /aura")
+except Exception as aura_err:
+    print(f"[AURA WARNING] Could not mount aura_server.py: {aura_err}")

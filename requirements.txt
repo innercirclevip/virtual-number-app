@@ -9,5 +9,10 @@ pydantic>=2.7.0
 twilio>=9.0.0
 
 pydantic>=2.7.0
-
 psycopg2-binary>=2.9.9
+openai
+supabase
+python-multipart
+PyPDF2
+python-docx
+duckduckgo-search
