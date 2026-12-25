@@ -614,6 +614,7 @@ async def serve_ui():
     <script>
         setTimeout(() => { const s = document.getElementById('splash-screen'); if(s) s.remove(); }, 3000);
         let currentChatId = null, attachedImageBase64 = null, isRecording = false, mediaRecorder, audioChunks = [], availableVoices = [];
+        const API_BASE = window.location.pathname.startsWith('/aura') ? '/aura' : '';
         const chatBox = document.getElementById('chat-box'), input = document.getElementById('msg-input'), sidebar = document.getElementById('sidebar'), chatList = document.getElementById('chat-list'), micBtn = document.getElementById('mic-btn'), apiSelector = document.getElementById('api-selector');
 
         function loadVoices() { availableVoices = window.speechSynthesis.getVoices(); }
@@ -635,7 +636,7 @@ async def serve_ui():
         async function loadChats() {
             chatList.innerHTML = '<div class="chat-item">Loading...</div>';
             try {
-                const res = await fetch('/chats');
+                const res = await fetch(API_BASE + '/chats');
                 const chats = await res.json();
                 chatList.innerHTML = '';
                 if (!res.ok || !Array.isArray(chats)) {
@@ -654,7 +655,7 @@ async def serve_ui():
         async function loadChat(id) {
             currentChatId = id; attachedImageBase64 = null; sidebar.classList.remove('open'); chatBox.innerHTML = '<div class="msg ai">Loading...</div>';
             try {
-                const res = await fetch('/chats/' + id);
+                const res = await fetch(API_BASE + '/chats/' + id);
                 const msgs = await res.json();
                 chatBox.innerHTML = '';
                 if (!res.ok || !Array.isArray(msgs)) {
@@ -690,7 +691,7 @@ async def serve_ui():
             if (!attachedImageBase64) addMessage(text, 'user');
             const selectedApi = apiSelector.value;
             try {
-                const res = await fetch('/chat', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ message: text || "Analyze this image", chat_id: currentChatId, image_base64: attachedImageBase64, model: selectedApi }) });
+                const res = await fetch(API_BASE + '/chat', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ message: text || "Analyze this image", chat_id: currentChatId, image_base64: attachedImageBase64, model: selectedApi }) });
                 const data = await res.json(); attachedImageBase64 = null; document.getElementById('img-input').value = '';
                 if (data.reply) { renderMessage(data.reply, 'assistant'); currentChatId = data.chat_id; loadChats(); }
                 else renderMessage("Error: " + (data.detail || "Request failed"), 'assistant');
@@ -709,7 +710,7 @@ async def serve_ui():
                     const audioBlob = new Blob(audioChunks, { type: 'audio/webm' }); const formData = new FormData(); formData.append("audio", audioBlob, "voice.webm");
                     addMessage("Transcribing audio...", 'ai');
                     try {
-                        const res = await fetch('/transcribe', { method: 'POST', body: formData }); const data = await res.json();
+                        const res = await fetch(API_BASE + '/transcribe', { method: 'POST', body: formData }); const data = await res.json();
                         if (res.ok) { chatBox.removeChild(chatBox.lastChild); input.value = data.text; }
                     } catch(e) { addMessage("Voice error.", 'ai'); }
                 };
