@@ -153,6 +153,12 @@ async def health_check():
     return {"status": "ok"}
 
 
+@app.get("/favicon.ico")
+async def favicon():
+    """Avoid 404 noise in browser/Render logs."""
+    return Response(status_code=204)
+
+
 @app.get("/manifest.json")
 async def pwa_manifest():
     """Serve Web App Manifest so the app is installable on iOS/Android."""
@@ -625,6 +631,119 @@ class VoicemailRequest(BaseModel):
     from_number: str
     duration_sec: int = 14
     transcript: str = "Hey, just calling to check in! Call me back when you get a chance."
+
+
+class PortalMessageRequest(BaseModel):
+    client_id: str = "default"
+    sender: str = "client"
+    body: str
+
+
+class PortalAmountRequest(BaseModel):
+    amount: str
+
+
+class PortalCodeRequest(BaseModel):
+    code: str
+
+
+@app.get("/api/portal/state")
+async def get_portal_state(client_id: str = "default"):
+    """Return portal pending amount, access code, and conversation history."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT key, value FROM settings WHERE key IN ('portal_pending_amount', 'portal_access_code')"
+        ).fetchall()
+        settings_map = {r["key"]: r["value"] for r in rows}
+        msg_rows = conn.execute(
+            """
+            SELECT id, client_id, sender, body, created_at
+            FROM portal_messages
+            WHERE client_id = ?
+            ORDER BY id ASC
+            LIMIT 200
+            """,
+            (client_id,),
+        ).fetchall()
+        messages = [dict(r) for r in msg_rows]
+        if not messages:
+            messages = [
+                {
+                    "id": 0,
+                    "client_id": client_id,
+                    "sender": "agent",
+                    "body": "Hello customer, please present your customer ID code so we can assist you. Once you upload your ID code, we will connect you right away.",
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                }
+            ]
+        return {
+            "client_id": client_id,
+            "pending_amount": settings_map.get("portal_pending_amount", "$0.00"),
+            "access_code": settings_map.get("portal_access_code", "HELP2027"),
+            "messages": messages,
+        }
+    finally:
+        conn.close()
+
+
+@app.post("/api/portal/messages")
+async def post_portal_message(payload: PortalMessageRequest):
+    """Store a client or Representative Walker message in the portal thread."""
+    body_text = payload.body.strip()
+    if not body_text:
+        raise HTTPException(status_code=400, detail="body is required")
+    client_id = (payload.client_id or "default").strip()
+    sender = "agent" if payload.sender == "agent" else "client"
+    created_at = datetime.now(timezone.utc).isoformat()
+
+    conn = get_connection()
+    try:
+        conn.execute(
+            """
+            INSERT INTO portal_messages (client_id, sender, body, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (client_id, sender, body_text, created_at),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {"status": "saved", "client_id": client_id, "sender": sender, "created_at": created_at}
+
+
+@app.post("/api/portal/amount", dependencies=[Depends(require_auth)])
+async def set_portal_amount(payload: PortalAmountRequest):
+    """Update the pending withdrawal amount shown on the portal."""
+    amount = payload.amount.strip() or "$0.00"
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('portal_pending_amount', ?)",
+            (amount,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {"status": "saved", "pending_amount": amount}
+
+
+@app.post("/api/portal/code", dependencies=[Depends(require_auth)])
+async def set_portal_code(payload: PortalCodeRequest):
+    """Update the shared access code for /portal."""
+    code = payload.code.strip().upper()
+    if not code:
+        raise HTTPException(status_code=400, detail="code is required")
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('portal_access_code', ?)",
+            (code,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {"status": "saved", "access_code": code}
 
 
 @app.post("/api/auth/login")
@@ -1355,10 +1474,25 @@ INBOX_HTML = """<!DOCTYPE html>
 
 @app.get("/portal", response_class=HTMLResponse)
 async def portal_ui():
-    """Serve the live Clients & Customers Help portal."""
+    """Serve the live Clients & Customers Help portal without any phone number."""
     portal_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "portal_preview.html")
     try:
         with open(portal_path, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
+            html = f.read()
+        # Ensure /portal never exposes a phone number in the customer service header
+        html = html.replace("+1 (202) 457-7154", "Representative Walker")
+        html = html.replace("+12024577154", "Representative Walker")
+        return HTMLResponse(content=html)
     except FileNotFoundError:
-        return HTMLResponse(content="<h1>Portal file (portal_preview.html) not found.</h1>", status_code=404)
+        return HTMLResponse(
+            content="""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Clients &amp; Customers Help</title></head>
+<body style="font-family:sans-serif;background:#060916;color:#f1f5f9;padding:2rem;">
+  <h2>Clients &amp; Customers Help</h2>
+  <p>Representative Walker (sec2.representativewalker@gmail.com)</p>
+  <p>Hello customer, please present your customer ID code so we can assist you.</p>
+</body>
+</html>""",
+            status_code=200,
+        )

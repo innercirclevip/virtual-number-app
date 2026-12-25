@@ -28,11 +28,9 @@
   </style>
 </head>
 <body class="ambient-bg text-slate-100 min-h-screen flex flex-col">
-
-  <!-- TOP NAVIGATION BAR -->
+  <!-- Header -->
   <header class="border-b border-white/10 glass sticky top-0 z-30">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-      <!-- Original Brand Identity -->
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-900/30 shrink-0">
           <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -41,88 +39,60 @@
           </svg>
         </div>
         <div>
-          <div class="flex items-center gap-2">
-            <h1 class="text-sm sm:text-base font-bold text-white tracking-tight">Clients &amp; Customers Help</h1>
-            <span class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-semibold text-emerald-400">
-              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-              ONLINE
-            </span>
-          </div>
-          <p class="text-[11px] text-slate-400">Private Client Support Portal</p>
+          <h1 class="text-sm sm:text-base font-bold text-white tracking-tight">Clients &amp; Customers Help</h1>
+          <p class="text-[11px] text-slate-400">Private Client Support Portal • Representative Walker</p>
         </div>
       </div>
 
-      <!-- View Switcher -->
+      <!-- Preview View Switcher -->
       <div class="flex items-center gap-1 bg-slate-950/70 p-1 rounded-2xl border border-white/10">
-        <button id="btnInviteView" onclick="switchPortalView('invite')" class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-xs font-semibold shadow-sm transition">
-          Access Code Login
-        </button>
-        <button id="btnClientView" onclick="switchPortalView('client')" class="px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition">
-          Client Chat
-        </button>
-        <button id="btnAgentView" onclick="switchPortalView('agent')" class="px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition">
-          Agent Dashboard
-        </button>
+        <button id="btnLogin" onclick="showView('login')" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-xs font-semibold transition">Login</button>
+        <button id="btnChat" onclick="showView('chat')" class="px-3 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition">Client Chat</button>
+        <button id="btnAgent" onclick="showView('agent')" class="px-3 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition">Agent Dashboard</button>
       </div>
     </div>
   </header>
 
-  <!-- MAIN CONTENT CONTAINER -->
-  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 flex flex-col">
-
-    <!-- 1. ACCESS CODE LOGIN VIEW -->
-    <section id="inviteView" class="flex-1 flex items-center justify-center py-6">
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 flex flex-col">
+    <!-- VIEW 1: ACCESS CODE LOGIN -->
+    <section id="loginView" class="flex-1 flex items-center justify-center py-6">
       <div class="w-full max-w-md glass border border-white/10 rounded-[2rem] p-7 sm:p-8 shadow-2xl space-y-6">
-        <div class="text-center space-y-2.5">
-          <div class="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-sky-900/40">
-            <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <div class="text-center space-y-2">
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-300">
+            <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
             </svg>
           </div>
-          <h2 class="text-xl font-bold text-white tracking-tight">Clients &amp; Customers Help</h2>
-          <p class="text-xs text-slate-400 leading-relaxed">
-            Enter the shared access code provided by your support representative to open your private chat session.
-          </p>
+          <h2 class="text-xl font-bold text-white">Clients &amp; Customers Help</h2>
+          <p class="text-xs text-slate-400">Enter the shared access code provided by your support representative.</p>
         </div>
 
-        <form onsubmit="demoAccessLogin(event)" class="space-y-4">
-          <div>
-            <label class="text-xs font-medium text-slate-300 block mb-1.5">Shared Access Code</label>
+        <form onsubmit="handleAccessCode(event)" class="space-y-4">
+          <div class="space-y-1.5">
+            <label for="accessCodeInput" class="text-xs font-semibold text-slate-300">Access Code</label>
             <input
               id="accessCodeInput"
               type="text"
-              placeholder="e.g. HELP2027"
-              class="w-full text-center tracking-[0.2em] uppercase font-semibold rounded-xl bg-slate-950/70 border border-white/10 px-4 py-3 text-base text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition"
+              placeholder="Enter access code (demo: HELP2027)"
+              class="w-full text-center tracking-[0.2em] uppercase font-semibold rounded-xl bg-slate-950/70 border border-white/10 px-4 py-3 text-base text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
               required
             />
           </div>
-          <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-sm font-semibold text-white shadow-lg shadow-sky-900/30 transition active:scale-[0.99]">
-            Enter Support Portal
+          <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-sm font-semibold text-white shadow-lg shadow-sky-900/30 transition">
+            Enter Portal
           </button>
-          <p id="accessError" class="text-xs text-rose-400 text-center hidden">
-            Invalid access code. (Demo code: <span class="font-mono text-white">HELP2027</span>)
-          </p>
-          <p id="regNotice" class="text-xs text-emerald-400 text-center hidden">
-            Access code verified! Opening your chat...
-          </p>
+          <p id="loginError" class="text-xs text-rose-400 text-center hidden">Invalid access code. Try <strong>HELP2027</strong>.</p>
         </form>
-
-        <div class="pt-4 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400">
-          <span>Demo code: <strong class="font-mono text-sky-300">HELP2027</strong></span>
-          <span>Encrypted session</span>
-        </div>
       </div>
     </section>
 
-    <!-- 2. CLIENT CHAT VIEW -->
-    <section id="clientView" class="hidden flex-1 flex flex-col max-w-3xl w-full mx-auto">
+    <!-- VIEW 2: CLIENT CHAT -->
+    <section id="chatView" class="hidden flex-1 flex flex-col max-w-3xl w-full mx-auto">
       <div class="glass border border-white/10 rounded-[2rem] shadow-2xl flex flex-col overflow-hidden h-[580px]">
-        <!-- Chat Header -->
+        <!-- Representative Header -->
         <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-slate-950/40">
           <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-full bg-slate-600/80 border border-white/20 flex items-center justify-center text-sm font-bold text-white">
-              R
-            </div>
+            <div class="w-10 h-10 rounded-full bg-slate-600/80 border border-white/20 flex items-center justify-center text-sm font-bold text-white">R</div>
             <div>
               <div class="text-sm font-semibold text-white">Representative Walker</div>
               <div class="text-[11px] text-slate-300 flex items-center gap-1.5">
@@ -131,22 +101,20 @@
               </div>
             </div>
           </div>
-          <button onclick="switchPortalView('invite')" class="text-xs px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 transition">
-            Log Out
-          </button>
+          <button onclick="showView('login')" class="text-xs px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 transition">Log Out</button>
         </div>
 
-        <!-- Withdrawal Status Banner -->
+        <!-- Pending Withdrawal Status Banner -->
         <div class="px-5 py-3 border-b border-white/10 bg-amber-500/10 flex flex-wrap items-center justify-between gap-2">
           <div>
             <div class="text-[11px] uppercase tracking-wider font-semibold text-amber-300">Withdrawal Status</div>
             <div class="text-sm font-bold text-white mt-0.5">
-              <span id="clientPendingAmount">$0.00</span>
+              <span id="clientPendingAmount">$1,250.00</span>
               <span class="text-xs font-medium text-amber-200/90 ml-1">— Pending &amp; Ready for Withdrawal</span>
             </div>
           </div>
           <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/30 text-[11px] font-semibold text-amber-300">
-            <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
             Pending Withdrawal
           </span>
         </div>
@@ -155,231 +123,303 @@
         <div id="clientChatMessages" class="flex-1 overflow-y-auto p-5 space-y-3 bg-slate-950/20">
           <div class="flex justify-start">
             <div class="max-w-[80%] px-4 py-2.5 rounded-3xl rounded-bl-md bg-slate-800/90 border border-white/10 text-sm text-slate-100">
-              Welcome to Clients &amp; Customers Help! How can we assist you today?
+              Hello customer, please present your customer ID code so we can assist you. Once you upload your ID code, we will connect you right away.
               <div class="text-[10px] text-slate-400 mt-1 text-right">Just now</div>
             </div>
           </div>
         </div>
 
-        <!-- Composer -->
-        <form onsubmit="sendClientMessage(event)" class="p-4 border-t border-white/10 bg-slate-950/40 flex items-center gap-2.5">
-          <input
-            id="clientMessageInput"
-            type="text"
-            placeholder="Type your message..."
-            class="flex-1 rounded-full bg-slate-950/80 border border-white/10 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 transition"
-            required
-          />
-          <button type="submit" class="px-5 py-2.5 rounded-full bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-sm font-semibold text-white shadow-lg transition">
-            Send
-          </button>
-        </form>
+        <!-- Client Message Input -->
+        <div class="p-4 border-t border-white/10 bg-slate-950/40 space-y-2.5">
+          <div id="clientAttachmentBox" class="hidden items-center justify-between gap-3 p-2.5 rounded-2xl bg-slate-900/90 border border-white/10">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <img id="clientAttachmentPreview" src="" alt="Preview" class="hidden w-12 h-12 rounded-xl object-cover border border-white/10 shrink-0" />
+              <div id="clientAttachmentLabel" class="text-xs text-slate-200 truncate">Attachment ready</div>
+            </div>
+            <button type="button" onclick="clearAttachment('client')" class="text-xs px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 transition shrink-0">Remove</button>
+          </div>
+          <form onsubmit="sendClientMessage(event)" class="flex items-center gap-2">
+            <input id="clientPhotoInput" type="file" accept="image/*" class="hidden" onchange="handleFileSelect(event, 'client')" />
+            <input id="clientCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleFileSelect(event, 'client')" />
+            <button type="button" onclick="document.getElementById('clientPhotoInput').click()" title="Upload Photo" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-sky-300 flex items-center justify-center transition shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+              </svg>
+            </button>
+            <button type="button" onclick="document.getElementById('clientCameraInput').click()" title="Take Photo with Camera" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-emerald-300 flex items-center justify-center transition shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
+              </svg>
+            </button>
+            <button id="clientMicBtn" type="button" onclick="toggleVoiceNote('client')" title="Record Voice Note" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-amber-300 flex items-center justify-center transition shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+              </svg>
+            </button>
+            <input id="clientMsgInput" type="text" placeholder="Enter your customer ID code or message..." class="flex-1 min-w-0 rounded-full bg-slate-950/80 border border-white/10 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500" />
+            <button type="submit" class="px-5 py-2.5 rounded-full bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-sm font-semibold text-white shadow-lg transition shrink-0">Send</button>
+          </form>
+        </div>
       </div>
     </section>
 
-    <!-- 3. AGENT DASHBOARD VIEW -->
-    <section id="agentView" class="hidden flex-1 grid grid-cols-1 md:grid-cols-3 gap-5">
-      <!-- Sidebar: Active Conversations -->
-      <div class="glass border border-white/10 rounded-[2rem] p-4 flex flex-col shadow-2xl h-[580px]">
-        <div class="flex items-center justify-between px-2 pb-3 border-b border-white/10">
-          <h2 class="text-sm font-bold text-white">Active Clients</h2>
-          <span class="text-[11px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 font-semibold">2 Open</span>
-        </div>
-
-        <div class="flex-1 overflow-y-auto py-3 space-y-2">
-          <button onclick="selectAgentThread('Jordan M.')" class="w-full text-left p-3 rounded-2xl bg-sky-500/15 border border-sky-400/30 transition">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold text-white">Jordan M.</span>
-              <span class="text-[10px] text-slate-400">2m ago</span>
-            </div>
-            <p class="text-[11px] text-slate-300 truncate mt-0.5">Thanks, I just signed in with the code.</p>
-          </button>
-          <button onclick="selectAgentThread('Taylor R.')" class="w-full text-left p-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 transition">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold text-white">Taylor R.</span>
-              <span class="text-[10px] text-slate-400">14m ago</span>
-            </div>
-            <p class="text-[11px] text-slate-400 truncate mt-0.5">Checking on my pending withdrawal status.</p>
-          </button>
-        </div>
-
-        <div class="pt-3 border-t border-white/10 px-2 space-y-3">
-          <div>
-            <div class="text-[11px] text-slate-400 mb-1">Update Pending Withdrawal Amount</div>
-            <div class="flex items-center gap-1.5">
-              <input
-                id="agentAmountInput"
-                type="text"
-                value="$0.00"
-                placeholder="e.g. $250.00"
-                class="w-full rounded-lg bg-slate-950/80 border border-white/10 px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
-              />
-              <button onclick="updatePendingAmount()" class="text-[11px] px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-amber-300 font-semibold transition shrink-0">
-                Set
-              </button>
-            </div>
-          </div>
-          <div>
-            <div class="text-[11px] text-slate-400">Shared Access Code</div>
-          <div class="text-center pt-2 border-t border-white/10">
-            <div class="text-[11px] text-slate-400">Assigned Representative</div>
-            <div class="text-xs font-semibold text-white">Representative Walker</div>
-            <div class="text-[11px] text-sky-300">sec2.representativewalker@gmail.com</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Main Agent Chat Panel -->
-      <div class="md:col-span-2 glass border border-white/10 rounded-[2rem] shadow-2xl flex flex-col overflow-hidden h-[580px]">
+    <!-- VIEW 3: AGENT DASHBOARD -->
+    <section id="agentView" class="hidden flex-1 flex flex-col max-w-4xl w-full mx-auto">
+      <div class="glass border border-white/10 rounded-[2rem] shadow-2xl flex flex-col overflow-hidden h-[580px]">
         <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-slate-950/40">
           <div>
-            <div id="agentActiveClient" class="text-sm font-semibold text-white">Jordan M.</div>
-            <div class="text-[11px] text-slate-400">Session verified via shared access code</div>
+            <div class="text-sm font-bold text-white">Agent Dashboard</div>
+            <div class="text-[11px] text-slate-400">Representative Walker • sec2.representativewalker@gmail.com</div>
           </div>
-          <span class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-semibold">Active</span>
-        </div>
-
-        <div id="agentChatMessages" class="flex-1 overflow-y-auto p-5 space-y-3 bg-slate-950/20">
-          <div class="flex justify-start">
-            <div class="max-w-[78%] px-4 py-2.5 rounded-3xl rounded-bl-md bg-slate-800/90 border border-white/10 text-sm text-slate-100">
-              Thanks, I just signed in with the code.
-              <div class="text-[10px] text-slate-400 mt-1 text-right">2m ago</div>
-            </div>
-          </div>
-          <div class="flex justify-end">
-            <div class="max-w-[78%] px-4 py-2.5 rounded-3xl rounded-br-md bg-gradient-to-br from-sky-500 to-indigo-600 text-sm text-white">
-              Glad you're in! Let me know what you need help with today.
-              <div class="text-[10px] opacity-75 mt-1 text-right">1m ago</div>
-            </div>
+          <div class="flex items-center gap-2 text-xs">
+            <span class="text-slate-400">Code:</span>
+            <span id="sharedCodeDisplay" class="font-mono font-semibold text-sky-300">HELP2027</span>
+            <button type="button" onclick="copyAccessCode()" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition">Copy</button>
+            <span id="copyCodeStatus" class="hidden text-emerald-400">Copied</span>
           </div>
         </div>
-
-        <form onsubmit="sendAgentMessage(event)" class="p-4 border-t border-white/10 bg-slate-950/40 flex items-center gap-2.5">
-          <input
-            id="agentMessageInput"
-            type="text"
-            placeholder="Reply to client..."
-            class="flex-1 rounded-full bg-slate-950/80 border border-white/10 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 transition"
-            required
-          />
-          <button type="submit" class="px-5 py-2.5 rounded-full bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-sm font-semibold text-white shadow-lg transition">
-            Send
-          </button>
+        <div class="px-5 py-3 border-b border-white/10 bg-slate-950/30 flex flex-wrap items-center gap-2">
+          <input id="agentAmountInput" type="text" value="$1,250.00" class="rounded-xl bg-slate-950/80 border border-white/10 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400" />
+          <button type="button" onclick="updatePendingAmount()" class="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-xs font-semibold text-amber-200 transition">Update Pending</button>
+          <span id="amountSavedMsg" class="hidden text-xs text-emerald-400">Saved</span>
+        </div>
+        <div id="agentChatMessages" class="flex-1 overflow-y-auto p-5 space-y-3 bg-slate-950/20"></div>
+        <form onsubmit="sendAgentMessage(event)" class="p-4 border-t border-white/10 bg-slate-950/40 space-y-2.5">
+          <div id="agentAttachmentBox" class="hidden items-center justify-between gap-3 p-2.5 rounded-2xl bg-slate-900/90 border border-white/10">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <img id="agentAttachmentPreview" src="" alt="Preview" class="hidden w-12 h-12 rounded-xl object-cover border border-white/10 shrink-0" />
+              <div id="agentAttachmentLabel" class="text-xs text-slate-200 truncate">Attachment ready</div>
+            </div>
+            <button type="button" onclick="clearAttachment('agent')" class="text-xs px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 transition shrink-0">Remove</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="agentPhotoInput" type="file" accept="image/*" class="hidden" onchange="handleFileSelect(event, 'agent')" />
+            <input id="agentCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleFileSelect(event, 'agent')" />
+            <button type="button" onclick="document.getElementById('agentPhotoInput').click()" title="Upload Photo" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-sky-300 flex items-center justify-center transition shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+              </svg>
+            </button>
+            <button type="button" onclick="document.getElementById('agentCameraInput').click()" title="Take Photo with Camera" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-emerald-300 flex items-center justify-center transition shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
+              </svg>
+            </button>
+            <button id="agentMicBtn" type="button" onclick="toggleVoiceNote('agent')" title="Record Voice Note" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-amber-300 flex items-center justify-center transition shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+              </svg>
+            </button>
+            <input id="agentMsgInput" type="text" placeholder="Reply as Representative Walker..." class="flex-1 min-w-0 rounded-full bg-slate-950/80 border border-white/10 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500" />
+            <button type="submit" class="px-5 py-2.5 rounded-full bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-sm font-semibold text-white shadow-lg transition shrink-0">Send Reply</button>
+          </div>
         </form>
       </div>
     </section>
-
   </main>
 
   <script>
-    function escapeHtml(str) {
+    let hasSubmittedIdCode = false;
+    const attachments = { client: null, agent: null };
+    let activeRecorder = null;
+    let activeRecRole = null;
+    let recChunks = [];
+
+    function esc(str) {
       return String(str || "")
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#039;");
+        .replace(/>/g, "&gt;");
     }
 
-    function switchPortalView(view) {
+    function renderAttachmentBox(role) {
+      const box = document.getElementById(`${role}AttachmentBox`);
+      const img = document.getElementById(`${role}AttachmentPreview`);
+      const label = document.getElementById(`${role}AttachmentLabel`);
+      const item = attachments[role];
+      if (!item) {
+        box.classList.add("hidden");
+        box.classList.remove("flex");
+        img.classList.add("hidden");
+        img.src = "";
+        return;
+      }
+      box.classList.remove("hidden");
+      box.classList.add("flex");
+      if (item.type === "image" && item.url) {
+        img.src = item.url;
+        img.classList.remove("hidden");
+        label.textContent = item.name || "Photo attached";
+      } else {
+        img.classList.add("hidden");
+        label.textContent = `Voice note (${item.duration || "ready"})`;
+      }
+    }
+
+    function clearAttachment(role) {
+      attachments[role] = null;
+      const photoInput = document.getElementById(`${role}PhotoInput`);
+      const camInput = document.getElementById(`${role}CameraInput`);
+      if (photoInput) photoInput.value = "";
+      if (camInput) camInput.value = "";
+      renderAttachmentBox(role);
+    }
+
+    function handleFileSelect(event, role) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        attachments[role] = {
+          type: "image",
+          name: file.name || "Photo",
+          url: String(reader.result || ""),
+        };
+        renderAttachmentBox(role);
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function toggleVoiceNote(role) {
+      const btn = document.getElementById(`${role}MicBtn`);
+      if (activeRecorder && activeRecRole === role) {
+        activeRecorder.stop();
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        recChunks = [];
+        const startedAt = Date.now();
+        const recorder = new MediaRecorder(stream);
+        activeRecorder = recorder;
+        activeRecRole = role;
+        btn.classList.add("ring-2", "ring-rose-500", "bg-rose-500/20", "text-rose-300");
+
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) recChunks.push(e.data);
+        };
+        recorder.onstop = () => {
+          const blob = new Blob(recChunks, { type: recorder.mimeType || "audio/webm" });
+          const url = URL.createObjectURL(blob);
+          const secs = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+          attachments[role] = {
+            type: "audio",
+            url,
+            duration: `${secs}s`,
+          };
+          renderAttachmentBox(role);
+          stream.getTracks().forEach((t) => t.stop());
+          btn.classList.remove("ring-2", "ring-rose-500", "bg-rose-500/20", "text-rose-300");
+          activeRecorder = null;
+          activeRecRole = null;
+        };
+        recorder.start();
+      } catch (err) {
+        attachments[role] = {
+          type: "audio",
+          url: "",
+          duration: "mic unavailable",
+        };
+        renderAttachmentBox(role);
+      }
+    }
+
+    function showView(view) {
       const views = {
-        invite: document.getElementById("inviteView"),
-        client: document.getElementById("clientView"),
+        login: document.getElementById("loginView"),
+        chat: document.getElementById("chatView"),
         agent: document.getElementById("agentView"),
       };
       const btns = {
-        invite: document.getElementById("btnInviteView"),
-        client: document.getElementById("btnClientView"),
-        agent: document.getElementById("btnAgentView"),
+        login: document.getElementById("btnLogin"),
+        chat: document.getElementById("btnChat"),
+        agent: document.getElementById("btnAgent"),
       };
-      Object.keys(views).forEach(k => {
-        if (k === view) {
-          views[k].classList.remove("hidden");
-          btns[k].className = "px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-xs font-semibold shadow-sm transition";
+      for (const key of Object.keys(views)) {
+        if (key === view) {
+          views[key].classList.remove("hidden");
+          btns[key].className = "px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-xs font-semibold transition";
         } else {
-          views[k].classList.add("hidden");
-          btns[k].className = "px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition";
+          views[key].classList.add("hidden");
+          btns[key].className = "px-3 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition";
         }
-      });
+      }
     }
 
-    function demoAccessLogin(e) {
-      e.preventDefault();
-      const input = document.getElementById("accessCodeInput").value.trim().toUpperCase();
-      const err = document.getElementById("accessError");
-      const notice = document.getElementById("regNotice");
-
-      if (input !== "HELP2027") {
-        notice.classList.add("hidden");
-        err.classList.remove("hidden");
-        return;
+    function appendMessage(containerId, text, isRight, attachment = null) {
+      const box = document.getElementById(containerId);
+      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const align = isRight ? "justify-end" : "justify-start";
+      const bubble = isRight
+        ? "bg-gradient-to-br from-sky-500 to-indigo-600 text-white rounded-3xl rounded-br-md"
+        : "bg-slate-800/90 border border-white/10 text-slate-100 rounded-3xl rounded-bl-md";
+      let mediaHtml = "";
+      if (attachment && attachment.type === "image" && attachment.url) {
+        mediaHtml = `<img src="${attachment.url}" alt="${esc(attachment.name || "Photo")}" class="max-h-52 rounded-2xl mb-2 object-cover border border-white/10" />`;
+      } else if (attachment && attachment.type === "audio") {
+        mediaHtml = attachment.url
+          ? `<audio controls src="${attachment.url}" class="max-w-full mb-2 h-9"></audio>`
+          : `<div class="text-xs italic opacity-80 mb-1.5">Voice note (${esc(attachment.duration || "attached")})</div>`;
       }
-
-      err.classList.add("hidden");
-      notice.classList.remove("hidden");
-      setTimeout(() => {
-        notice.classList.add("hidden");
-        document.getElementById("accessCodeInput").value = "";
-        switchPortalView("client");
-      }, 700);
+      const textHtml = text ? `<div>${esc(text)}</div>` : "";
+      const div = document.createElement("div");
+      div.className = `flex ${align}`;
+      div.innerHTML = `<div class="max-w-[80%] px-4 py-2.5 ${bubble} text-sm">${mediaHtml}${textHtml}<div class="text-[10px] opacity-70 mt-1 text-right">${time}</div></div>`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
     }
 
     function sendClientMessage(e) {
       e.preventDefault();
-      const input = document.getElementById("clientMessageInput");
+      const input = document.getElementById("clientMsgInput");
       const text = input.value.trim();
-      if (!text) return;
-      const box = document.getElementById("clientChatMessages");
-      box.innerHTML += `
-        <div class="flex justify-end">
-          <div class="max-w-[80%] px-4 py-2.5 rounded-3xl rounded-br-md bg-gradient-to-br from-sky-500 to-indigo-600 text-sm text-white">
-            ${escapeHtml(text)}
-            <div class="text-[10px] opacity-75 mt-1 text-right">Just now</div>
-          </div>
-        </div>
-      `;
+      const attachment = attachments.client;
+      if (!text && !attachment) return;
+      appendMessage("clientChatMessages", text, true, attachment);
+      appendMessage("agentChatMessages", text, false, attachment);
       input.value = "";
-      box.scrollTop = box.scrollHeight;
-    }
+      clearAttachment("client");
 
-    function selectAgentThread(name) {
-      document.getElementById("agentActiveClient").textContent = name;
+      if (!hasSubmittedIdCode) {
+        hasSubmittedIdCode = true;
+        setTimeout(() => {
+          const reply = "All right, wait — transferring you to Representative Walker (sec2.representativewalker@gmail.com) right now. A representative will contact you right away.";
+          appendMessage("clientChatMessages", reply, false);
+          appendMessage("agentChatMessages", reply, true);
+        }, 600);
+      }
     }
 
     function sendAgentMessage(e) {
       e.preventDefault();
-      const input = document.getElementById("agentMessageInput");
+      const input = document.getElementById("agentMsgInput");
       const text = input.value.trim();
-      if (!text) return;
-      const box = document.getElementById("agentChatMessages");
-      box.innerHTML += `
-        <div class="flex justify-end">
-          <div class="max-w-[78%] px-4 py-2.5 rounded-3xl rounded-br-md bg-gradient-to-br from-sky-500 to-indigo-600 text-sm text-white">
-            ${escapeHtml(text)}
-            <div class="text-[10px] opacity-75 mt-1 text-right">Just now</div>
-          </div>
-        </div>
-      `;
+      const attachment = attachments.agent;
+      if (!text && !attachment) return;
+      appendMessage("agentChatMessages", text, true, attachment);
+      appendMessage("clientChatMessages", text, false, attachment);
       input.value = "";
-      box.scrollTop = box.scrollHeight;
-    }
-
-    function copyCode() {
-      const temp = document.createElement("textarea");
-      temp.value = "HELP2027";
-      document.body.appendChild(temp);
-      temp.select();
-      document.execCommand("copy");
-      document.body.removeChild(temp);
-      const btn = document.getElementById("copyCodeBtn");
-      btn.textContent = "Copied!";
-      setTimeout(() => { btn.textContent = "Copy"; }, 1200);
+      clearAttachment("agent");
     }
 
     function updatePendingAmount() {
-      const input = document.getElementById("agentAmountInput");
-      const val = input.value.trim() || "$0.00";
+      const val = document.getElementById("agentAmountInput").value.trim() || "$0.00";
       document.getElementById("clientPendingAmount").textContent = val;
+      const msg = document.getElementById("amountSavedMsg");
+      msg.classList.remove("hidden");
+      setTimeout(() => msg.classList.add("hidden"), 2500);
+    }
+
+    function copyAccessCode() {
+      const code = document.getElementById("sharedCodeDisplay").textContent.trim();
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(code).catch(() => {});
+      }
+      const status = document.getElementById("copyCodeStatus");
+      status.classList.remove("hidden");
+      setTimeout(() => status.classList.add("hidden"), 2000);
     }
   </script>
 </body>
