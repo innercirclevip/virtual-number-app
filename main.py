@@ -22,7 +22,7 @@ from fastapi.responses import Response, HTMLResponse
 from pydantic import BaseModel
 from twilio.request_validator import RequestValidator
 from dotenv import load_dotenv
-from database import DB_PATH, init_db
+from database import DB_PATH, get_connection, init_db
 
 # Load environment variables from a .env file
 load_dotenv()
@@ -120,8 +120,8 @@ def telnyx_call_action(call_control_id: str, action: str, payload: dict | None =
 
 
 def get_routing_settings() -> dict:
-    """Read DND and forward_number from SQLite."""
-    conn = sqlite3.connect(DB_PATH)
+    """Read DND and forward_number from the database."""
+    conn = get_connection()
     try:
         rows = conn.execute("SELECT key, value FROM settings").fetchall()
         data = {k: v for k, v in rows}
@@ -146,9 +146,8 @@ async def health_check():
 # ------------------------------------------------------------------------------
 @app.get("/api/messages")
 async def list_messages():
-    """Return the latest 500 messages from SQLite (newest first)."""
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+    """Return the latest 500 messages (newest first)."""
+    conn = get_connection()
     try:
         rows = conn.execute(
             "SELECT * FROM messages ORDER BY id DESC LIMIT 500"
@@ -180,7 +179,7 @@ async def telnyx_webhook(request: Request):
     received_at = datetime.now(timezone.utc).isoformat()
     print(f"[INBOUND SMS] from={from_number} to={to_number} text={body_text!r}")
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_connection()
     try:
         conn.execute(
             """
@@ -219,7 +218,7 @@ async def telnyx_voice_webhook(request: Request):
 
     if event_type == "call.initiated" and direction == "incoming":
         call_sid = call.get("call_leg_id") or call_control_id or f"TLX_CALL_{int(datetime.now(timezone.utc).timestamp() * 1000)}"
-        conn = sqlite3.connect(DB_PATH)
+        conn = get_connection()
         try:
             conn.execute(
                 """
@@ -248,7 +247,7 @@ async def telnyx_voice_webhook(request: Request):
             print(f"[TELNYX VOICE] Forwarding call to {forward_number}")
             telnyx_call_action(call_control_id, "transfer", {"to": forward_number})
         else:
-            conn = sqlite3.connect(DB_PATH)
+            conn = get_connection()
             try:
                 conn.execute(
                     """
@@ -295,7 +294,7 @@ async def telnyx_voice_webhook(request: Request):
         audio_url = recording_urls.get("mp3") or recording_urls.get("wav") or ""
         duration_sec = int(call.get("duration_secs") or 0)
         if audio_url:
-            conn = sqlite3.connect(DB_PATH)
+            conn = get_connection()
             try:
                 conn.execute(
                     """
@@ -345,7 +344,7 @@ async def send_message(payload: SendMessageRequest):
 
     received_at = datetime.now(timezone.utc).isoformat()
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_connection()
     try:
         conn.execute(
             """
@@ -384,7 +383,7 @@ async def simulate_inbound(payload: SendMessageRequest):
     received_at = datetime.now(timezone.utc).isoformat()
     auto_reply_text = ""
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_connection()
     try:
         conn.execute(
             """
@@ -502,7 +501,7 @@ async def place_outbound_call(payload: OutboundCallRequest):
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Failed to reach Telnyx Call API: {exc}")
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_connection()
     try:
         conn.execute(
             """
@@ -527,9 +526,8 @@ async def place_outbound_call(payload: OutboundCallRequest):
 
 @app.get("/api/calls")
 async def list_calls():
-    """Return the latest 100 calls from SQLite."""
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+    """Return the latest 100 calls."""
+    conn = get_connection()
     try:
         rows = conn.execute(
             "SELECT * FROM calls ORDER BY id DESC LIMIT 100"
@@ -550,7 +548,7 @@ async def log_call(payload: CallLogRequest):
     started_at = datetime.now(timezone.utc).isoformat()
     from_num = payload.from_number.strip() or "+13235550199"
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_connection()
     try:
         conn.execute(
             """
@@ -594,8 +592,8 @@ class VoicemailRequest(BaseModel):
 
 @app.post("/api/auth/login")
 async def login_with_pin(payload: LoginRequest):
-    """Verify the 4-digit app PIN stored in SQLite (default: 1234)."""
-    conn = sqlite3.connect(DB_PATH)
+    """Verify the 4-digit app PIN stored in the database (default: 1234)."""
+    conn = get_connection()
     try:
         row = conn.execute("SELECT value FROM settings WHERE key = 'app_pin'").fetchone()
         saved_pin = row[0] if row else "1234"
@@ -609,8 +607,7 @@ async def login_with_pin(payload: LoginRequest):
 @app.get("/api/voicemails")
 async def list_voicemails():
     """Return latest voicemails."""
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+    conn = get_connection()
     try:
         rows = conn.execute("SELECT * FROM voicemails ORDER BY id DESC LIMIT 50").fetchall()
         return {"voicemails": [dict(r) for r in rows]}
@@ -621,7 +618,7 @@ async def list_voicemails():
 @app.post("/api/voicemails")
 async def add_voicemail(payload: VoicemailRequest):
     """Save a simulated voicemail message."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_connection()
     try:
         conn.execute(
             """
@@ -644,7 +641,7 @@ async def add_voicemail(payload: VoicemailRequest):
 @app.delete("/api/voicemails")
 async def clear_voicemails():
     """Clear all voicemails."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_connection()
     try:
         conn.execute("DELETE FROM voicemails")
         conn.commit()
@@ -656,8 +653,7 @@ async def clear_voicemails():
 @app.get("/api/contacts")
 async def list_contacts():
     """Return all saved contacts."""
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+    conn = get_connection()
     try:
         rows = conn.execute("SELECT * FROM contacts ORDER BY name ASC").fetchall()
         return {"contacts": [dict(row) for row in rows]}
@@ -672,7 +668,7 @@ async def save_contact(payload: ContactRequest):
     name = payload.name.strip()
     if not phone or not name:
         raise HTTPException(status_code=400, detail="phone_number and name are required")
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_connection()
     try:
         conn.execute(
             """
@@ -691,7 +687,7 @@ async def save_contact(payload: ContactRequest):
 @app.delete("/api/threads/{phone_number}")
 async def delete_thread(phone_number: str):
     """Delete all messages in a conversation thread."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_connection()
     try:
         conn.execute(
             "DELETE FROM messages WHERE from_number = ? OR to_number = ?",
@@ -706,7 +702,7 @@ async def delete_thread(phone_number: str):
 @app.delete("/api/calls")
 async def clear_calls():
     """Clear all call logs."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_connection()
     try:
         conn.execute("DELETE FROM calls")
         conn.commit()
@@ -718,7 +714,7 @@ async def clear_calls():
 @app.get("/api/settings")
 async def get_settings():
     """Return current routing rules."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_connection()
     try:
         rows = conn.execute("SELECT key, value FROM settings").fetchall()
         data = {k: v for k, v in rows}
@@ -735,7 +731,7 @@ async def get_settings():
 @app.post("/api/settings")
 async def save_settings(payload: SettingsRequest):
     """Update routing rules."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_connection()
     try:
         conn.execute(
             "INSERT OR REPLACE INTO settings (key, value) VALUES ('dnd', ?)",

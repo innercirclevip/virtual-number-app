@@ -1,32 +1,118 @@
 """
-Dedicated SQLite Database Module for Virtual Number App.
-Uses DB_PATH from environment variables so you can mount a persistent disk
-on Render (e.g. /var/data/virtual_number.db) and never lose messages on restart.
+Dedicated Database Module for Virtual Number App.
+- Uses PostgreSQL automatically when DATABASE_URL is set (persistent forever on Render).
+- Falls back to SQLite (DB_PATH or virtual_number.db) when running locally.
 """
 
 import os
 import sqlite3
 
-# Defaults to local file; on Render with a Persistent Disk set DB_PATH=/var/data/virtual_number.db
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+# Render/Heroku sometimes provide postgres:// which psycopg2 expects as postgresql://
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
+IS_POSTGRES = bool(DATABASE_URL)
 DB_PATH = os.getenv("DB_PATH", "virtual_number.db")
 
+if IS_POSTGRES:
+    import psycopg2
+    import psycopg2.extras
 
-def get_connection() -> sqlite3.Connection:
-    """Open a SQLite connection and ensure its parent directory exists."""
+
+class _RowProxy(dict):
+    """Allows both row['col'] and row[0] access like sqlite3.Row."""
+    def __init__(self, data, keys):
+        super().__init__(zip(keys, data))
+        self._tuple = tuple(data)
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._tuple[key]
+        return super().__getitem__(key)
+
+
+class _CursorWrapper:
+    def __init__(self, cursor, is_pg):
+        self._cur = cursor
+        self._is_pg = is_pg
+
+    def fetchone(self):
+        row = self._cur.fetchone()
+        if row is None:
+            return None
+        if self._is_pg:
+            keys = [d[0] for d in self._cur.description]
+            return _RowProxy(row, keys)
+        return row
+
+    def fetchall(self):
+        rows = self._cur.fetchall()
+        if not rows:
+            return []
+        if self._is_pg:
+            keys = [d[0] for d in self._cur.description]
+            return [_RowProxy(r, keys) for r in rows]
+        return rows
+
+
+class _DBConnection:
+    """Thin wrapper unifying SQLite and PostgreSQL queries."""
+    def __init__(self, conn, is_pg):
+        self._conn = conn
+        self._is_pg = is_pg
+        self.row_factory = None
+
+    def _adapt_sql(self, query: str) -> str:
+        if not self._is_pg:
+            return query
+        q = query.replace("?", "%s")
+        if "INSERT OR IGNORE INTO" in q:
+            q = q.replace("INSERT OR IGNORE INTO", "INSERT INTO")
+            q = q.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
+        elif "INSERT OR REPLACE INTO settings" in q:
+            q = (
+                "INSERT INTO settings (key, value) VALUES (%s, %s) "
+                "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+            )
+        return q
+
+    def execute(self, query: str, params: tuple = ()):
+        adapted = self._adapt_sql(query)
+        if self._is_pg:
+            cur = self._conn.cursor()
+            cur.execute(adapted, params)
+            return _CursorWrapper(cur, True)
+        return self._conn.execute(adapted, params)
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
+
+
+def get_connection() -> _DBConnection:
+    """Open a PostgreSQL connection if DATABASE_URL is set, otherwise SQLite."""
+    if IS_POSTGRES:
+        return _DBConnection(psycopg2.connect(DATABASE_URL), True)
     parent_dir = os.path.dirname(DB_PATH)
     if parent_dir and not os.path.exists(parent_dir):
         os.makedirs(parent_dir, exist_ok=True)
-    return sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return _DBConnection(conn, False)
 
 
 def init_db() -> None:
     """Create all required tables and default settings if they don't exist."""
+    pk = "SERIAL PRIMARY KEY" if IS_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"
     conn = get_connection()
     try:
         conn.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS messages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {pk},
                 message_sid TEXT UNIQUE NOT NULL,
                 direction TEXT NOT NULL,
                 from_number TEXT NOT NULL,
@@ -37,9 +123,9 @@ def init_db() -> None:
             """
         )
         conn.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS calls (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {pk},
                 call_sid TEXT UNIQUE NOT NULL,
                 direction TEXT NOT NULL,
                 from_number TEXT NOT NULL,
@@ -51,9 +137,9 @@ def init_db() -> None:
             """
         )
         conn.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS contacts (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {pk},
                 phone_number TEXT UNIQUE NOT NULL,
                 name TEXT NOT NULL,
                 created_at TEXT NOT NULL
@@ -69,9 +155,9 @@ def init_db() -> None:
             """
         )
         conn.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS voicemails (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {pk},
                 from_number TEXT NOT NULL,
                 duration_sec INTEGER DEFAULT 12,
                 transcript TEXT NOT NULL,
@@ -80,12 +166,11 @@ def init_db() -> None:
             )
             """
         )
-        # Ensure existing databases get the audio_url column safely
-        try:
-            conn.execute("ALTER TABLE voicemails ADD COLUMN audio_url TEXT DEFAULT ''")
-        except sqlite3.OperationalError:
-            pass
-        # Default routing & security rules
+        if not IS_POSTGRES:
+            try:
+                conn.execute("ALTER TABLE voicemails ADD COLUMN audio_url TEXT DEFAULT ''")
+            except sqlite3.OperationalError:
+                pass
         conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('dnd', 'false')")
         conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('forward_number', '')")
         conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('auto_reply', '')")
