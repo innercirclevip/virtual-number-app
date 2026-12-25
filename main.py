@@ -1056,6 +1056,12 @@ INBOX_HTML = """<!DOCTYPE html>
       <button id="tabSettingsBtn" onclick="switchTab('settings')" class="px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition">
         Settings
       </button>
+      <button id="notifBellBtn" onclick="toggleNotifPanel()" class="relative px-2.5 py-1.5 rounded-xl text-sky-300 hover:bg-white/5 text-xs font-medium transition" title="Notifications">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0" />
+        </svg>
+        <span id="notifBadge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center">0</span>
+      </button>
       <button onclick="lockApp()" class="px-2.5 py-1.5 rounded-xl text-amber-400 hover:bg-white/5 text-xs font-medium transition" title="Lock App">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
@@ -1063,6 +1069,23 @@ INBOX_HTML = """<!DOCTYPE html>
       </button>
     </div>
   </header>
+
+  <!-- Notification Dropdown Panel -->
+  <div id="notifPanel" class="hidden fixed top-16 right-4 z-40 w-80 max-w-[92vw] glass border border-sky-400/25 rounded-2xl shadow-2xl overflow-hidden">
+    <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between">
+      <span class="text-xs font-bold uppercase tracking-wider text-sky-300">Notifications</span>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="enableBrowserNotifications()" class="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 hover:bg-sky-500/30">Enable Alerts</button>
+        <button type="button" onclick="clearNotifications()" class="text-[10px] text-slate-400 hover:text-white">Clear</button>
+      </div>
+    </div>
+    <div id="notifList" class="max-h-72 overflow-y-auto divide-y divide-white/5">
+      <p class="text-xs text-slate-500 p-4 text-center">No new notifications.</p>
+    </div>
+  </div>
+
+  <!-- Live Toast Notification -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 space-y-2 pointer-events-none"></div>
 
   <!-- TAB 1: MESSAGES (Threads Sidebar + Chat) -->
   <main id="inboxView" class="flex-1 flex overflow-hidden">
@@ -1108,6 +1131,11 @@ INBOX_HTML = """<!DOCTYPE html>
 
       <!-- Modern Pill Composer -->
       <form id="sendForm" class="border-t border-white/10 glass p-3 sm:p-4 space-y-2 shrink-0">
+        <!-- Photo Attachment Preview -->
+        <div id="vnPhotoBox" class="hidden flex items-center justify-between gap-3 px-3 py-2 rounded-2xl bg-slate-900/80 border border-sky-400/20">
+          <div id="vnPhotoPreview" class="flex items-center gap-2.5 min-w-0"></div>
+          <button type="button" onclick="clearVnPhoto()" class="text-[11px] px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300 font-semibold">Remove</button>
+        </div>
         <input
           id="toNumber"
           type="text"
@@ -1117,13 +1145,18 @@ INBOX_HTML = """<!DOCTYPE html>
           required
         />
         <div class="flex items-center gap-2">
+          <input id="vnPhotoInput" type="file" accept="image/*" class="hidden" onchange="handleVnPhotoPick(event)" />
+          <button type="button" onclick="document.getElementById('vnPhotoInput').click()" title="Attach Photo" class="w-10 h-10 rounded-full bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/25 text-sky-300 flex items-center justify-center shrink-0 transition active:scale-95">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+            </svg>
+          </button>
           <input
             id="messageBody"
             type="text"
             maxlength="1600"
             placeholder="Message..."
             class="flex-1 rounded-full bg-slate-950/80 border border-white/10 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition"
-            required
           />
           <button
             type="submit"
@@ -1626,7 +1659,8 @@ INBOX_HTML = """<!DOCTYPE html>
       const status = document.getElementById("statusText");
       const to_number = toInput.value.trim();
       const body = bodyInput.value.trim();
-      if (!to_number || !body) return;
+      if (!to_number || (!body && !pendingVnPhoto)) return;
+      const sendBody = pendingVnPhoto ? (body ? `${body}\n[Photo: ${pendingVnPhoto.name}]` : `[Photo: ${pendingVnPhoto.name}]`) : body;
       if (status) {
         status.textContent = "Sending...";
         status.classList.remove("hidden");
@@ -1635,7 +1669,7 @@ INBOX_HTML = """<!DOCTYPE html>
         const res = await fetch("/api/messages/send", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ to_number, body }),
+          body: JSON.stringify({ to_number, body: sendBody }),
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
@@ -1643,6 +1677,7 @@ INBOX_HTML = """<!DOCTYPE html>
           return;
         }
         bodyInput.value = "";
+        clearVnPhoto();
         activeThread = to_number;
         if (status) {
           status.textContent = "Sent!";
@@ -1830,10 +1865,181 @@ INBOX_HTML = """<!DOCTYPE html>
       await loadMessages();
       await loadCalls();
       await loadVoicemails();
+      await checkPortalNotifications(true);
+    }
+
+    // ---------- Photo Attachment for Virtual Number ----------
+    let pendingVnPhoto = null;
+    function handleVnPhotoPick(e) {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        pendingVnPhoto = { name: file.name, dataUrl: reader.result };
+        document.getElementById("vnPhotoBox").classList.remove("hidden");
+        document.getElementById("vnPhotoPreview").innerHTML =
+          `<img src="${reader.result}" class="w-10 h-10 rounded-xl object-cover border border-sky-400/30" />` +
+          `<span class="text-xs text-slate-200 truncate">${escapeHtml(file.name)}</span>`;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function clearVnPhoto() {
+      pendingVnPhoto = null;
+      const box = document.getElementById("vnPhotoBox");
+      const preview = document.getElementById("vnPhotoPreview");
+      const input = document.getElementById("vnPhotoInput");
+      if (box) box.classList.add("hidden");
+      if (preview) preview.innerHTML = "";
+      if (input) input.value = "";
+    }
+
+    // ---------- Real-Time Notification System ----------
+    let notifications = [];
+    let unreadNotifs = 0;
+    let lastSmsId = 0;
+    let lastCallId = 0;
+    let lastPortalMsgId = 0;
+    let notifInitialized = false;
+
+    function playChime() {
+      try {
+        if (typeof Tone !== "undefined") {
+          const synth = new Tone.Synth({ oscillator: { type: "sine" } }).toDestination();
+          synth.triggerAttackRelease("C6", "0.12");
+        }
+      } catch (e) {}
+    }
+
+    function enableBrowserNotifications() {
+      if ("Notification" in window) {
+        Notification.requestPermission().then((perm) => {
+          showToast("Notifications", perm === "granted" ? "Browser alerts enabled!" : "Permission denied.", "info");
+        });
+      }
+    }
+
+    function toggleNotifPanel() {
+      const panel = document.getElementById("notifPanel");
+      if (!panel) return;
+      panel.classList.toggle("hidden");
+      if (!panel.classList.contains("hidden")) {
+        unreadNotifs = 0;
+        updateNotifBadge();
+      }
+    }
+
+    function clearNotifications() {
+      notifications = [];
+      unreadNotifs = 0;
+      updateNotifBadge();
+      renderNotifList();
+    }
+
+    function updateNotifBadge() {
+      const badge = document.getElementById("notifBadge");
+      if (!badge) return;
+      if (unreadNotifs > 0) {
+        badge.textContent = unreadNotifs > 9 ? "9+" : String(unreadNotifs);
+        badge.classList.remove("hidden");
+      } else {
+        badge.classList.add("hidden");
+      }
+    }
+
+    function renderNotifList() {
+      const list = document.getElementById("notifList");
+      if (!list) return;
+      if (!notifications.length) {
+        list.innerHTML = '<p class="text-xs text-slate-500 p-4 text-center">No new notifications.</p>';
+        return;
+      }
+      list.innerHTML = notifications.map((n) => {
+        const tag = n.type === "portal" ? "bg-sky-500/20 text-sky-300" : (n.type === "call" ? "bg-emerald-500/20 text-emerald-300" : "bg-indigo-500/20 text-indigo-300");
+        return `<div class="p-3 hover:bg-white/5 transition">
+          <div class="flex items-center justify-between gap-2 mb-0.5">
+            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${tag}">${escapeHtml(n.type)}</span>
+            <span class="text-[10px] text-slate-400">${escapeHtml(n.time)}</span>
+          </div>
+          <div class="text-xs font-semibold text-white">${escapeHtml(n.title)}</div>
+          <div class="text-[11px] text-slate-300 truncate">${escapeHtml(n.body)}</div>
+        </div>`;
+      }).join("");
+    }
+
+    function showToast(title, body, type = "info") {
+      const container = document.getElementById("toastContainer");
+      if (!container) return;
+      const div = document.createElement("div");
+      div.className = "pointer-events-auto w-72 glass border border-sky-400/30 rounded-2xl p-3.5 shadow-2xl text-left transition";
+      div.innerHTML = `<div class="text-xs font-bold text-sky-300">${escapeHtml(title)}</div><div class="text-[11px] text-slate-200 mt-0.5 truncate">${escapeHtml(body)}</div>`;
+      container.appendChild(div);
+      setTimeout(() => div.remove(), 5000);
+    }
+
+    function pushNotification(title, body, type = "sms") {
+      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      notifications.unshift({ title, body, type, time });
+      if (notifications.length > 30) notifications.pop();
+      unreadNotifs++;
+      updateNotifBadge();
+      renderNotifList();
+      showToast(title, body, type);
+      playChime();
+      if ("Notification" in window && Notification.permission === "granted") {
+        try { new Notification(title, { body }); } catch (e) {}
+      }
+    }
+
+    async function checkPortalNotifications(silent = false) {
+      try {
+        const res = await fetch("/api/portal/state?client_id=default");
+        if (!res.ok) return;
+        const data = await res.json();
+        const msgs = data.messages || [];
+        if (msgs.length) {
+          const maxId = Math.max(...msgs.map((m) => m.id || 0));
+          if (!silent && notifInitialized && maxId > lastPortalMsgId) {
+            msgs.filter((m) => (m.id || 0) > lastPortalMsgId && m.sender === "client").forEach((m) => {
+              pushNotification("New Portal Client Message", m.body || "Attachment received", "portal");
+            });
+          }
+          lastPortalMsgId = Math.max(lastPortalMsgId, maxId);
+        }
+      } catch (e) {}
+    }
+
+    async function pollAllAlerts() {
+      try {
+        await loadMessages();
+        await loadCalls();
+        await checkPortalNotifications(false);
+
+        if (allMessages.length) {
+          const maxSms = Math.max(...allMessages.map((m) => m.id || 0));
+          if (notifInitialized && maxSms > lastSmsId) {
+            allMessages.filter((m) => (m.id || 0) > lastSmsId && m.direction === "inbound").forEach((m) => {
+              pushNotification(`New SMS from ${m.from_number}`, m.body || "", "sms");
+            });
+          }
+          lastSmsId = Math.max(lastSmsId, maxSms);
+        }
+
+        if (allCalls.length) {
+          const maxCall = Math.max(...allCalls.map((c) => c.id || 0));
+          if (notifInitialized && maxCall > lastCallId) {
+            allCalls.filter((c) => (c.id || 0) > lastCallId && c.direction === "inbound").forEach((c) => {
+              pushNotification(`Incoming Call`, `${c.from_number} (${c.status})`, "call");
+            });
+          }
+          lastCallId = Math.max(lastCallId, maxCall);
+        }
+        notifInitialized = true;
+      } catch (e) {}
     }
 
     updateVoiceEffectUI();
-    setInterval(loadMessages, 4000);
+    setInterval(pollAllAlerts, 4000);
   </script>
 </body>
 </html>
