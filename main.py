@@ -1456,6 +1456,52 @@ INBOX_HTML = """<!DOCTYPE html>
       }
     }
 
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function updateVoiceEffectUI() {}
+    async function loadContacts() {}
+    async function loadMessages() {}
+    async function loadCalls() {}
+    async function loadVoicemails() {}
+    async function loadSettings() {}
+
+    async function unlockApp(e) {
+      e.preventDefault();
+      const pinInput = document.getElementById("pinInput");
+      const err = document.getElementById("pinError");
+      const pin = (pinInput ? pinInput.value : "").trim();
+      if (err) err.textContent = "";
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin }),
+        });
+        if (!res.ok) {
+          if (err) err.textContent = "Incorrect PIN";
+          return;
+        }
+        document.getElementById("lockScreen").classList.add("hidden");
+        await refreshAll();
+      } catch (ex) {
+        if (err) err.textContent = "Connection error. Try again.";
+      }
+    }
+
+    function lockApp() {
+      fetch("/api/auth/logout", { method: "POST" }).finally(() => {
+        document.getElementById("lockScreen").classList.remove("hidden");
+        const pinInput = document.getElementById("pinInput");
+        if (pinInput) pinInput.value = "";
+      });
+    }
+
     async function refreshAll() {
       updateVoiceEffectUI();
       await loadContacts();
