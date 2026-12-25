@@ -6,15 +6,15 @@
   <title>Clients &amp; Customers Help</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
     body {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     }
     .ambient-bg {
       background:
-        radial-gradient(circle at 15% 12%, rgba(56, 189, 248, 0.16), transparent 38%),
-        radial-gradient(circle at 85% 15%, rgba(59, 130, 246, 0.14), transparent 36%),
-        radial-gradient(circle at 50% 95%, rgba(99, 102, 241, 0.16), transparent 45%),
+        radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.16), transparent 36%),
+        radial-gradient(circle at 88% 12%, rgba(59, 130, 246, 0.14), transparent 34%),
+        radial-gradient(circle at 50% 95%, rgba(99, 102, 241, 0.16), transparent 44%),
         #050a18;
     }
     .glass {
@@ -24,42 +24,61 @@
     }
     ::-webkit-scrollbar { width: 5px; height: 5px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: rgba(96, 165, 250, 0.25); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb { background: rgba(96, 165, 250, 0.28); border-radius: 9999px; }
   </style>
 </head>
 <body class="ambient-bg text-slate-100 min-h-screen flex flex-col">
+
   <!-- Top Header -->
-  <header class="border-b border-blue-400/20 glass px-4 sm:px-6 py-3.5 flex items-center justify-between sticky top-0 z-20">
+  <header class="border-b border-blue-400/20 glass px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
     <div class="flex items-center gap-3 min-w-0">
-      <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center shadow-lg shadow-blue-950/50 shrink-0">
-        <span class="text-sm font-bold text-white">R</span>
+      <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center shadow-lg shadow-blue-950/50 shrink-0 font-bold text-white text-sm">
+        R
       </div>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold text-white truncate">Clients &amp; Customers Help</h1>
         <p class="text-[11px] text-slate-300/80 truncate">Representative Walker &bull; sec2.representativewalker@gmail.com</p>
       </div>
     </div>
-    <div class="flex items-center gap-1.5 bg-slate-900/70 px-3 py-1.5 rounded-2xl border border-blue-400/25 shrink-0">
-      <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
-      <span id="headerStatusLabel" class="text-[11px] font-semibold text-sky-300">Client Support</span>
+
+    <!-- Segment Navigation -->
+    <div id="segNav" class="flex items-center gap-1 bg-slate-950/70 p-1 rounded-2xl border border-blue-400/25 overflow-x-auto max-w-full">
+      <button onclick="switchSegment('gate')" id="nav-gate" class="seg-btn px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-white text-xs font-semibold whitespace-nowrap transition">
+        1. Access Gate
+      </button>
+      <button onclick="switchSegment('worker')" id="nav-worker" class="seg-btn px-3 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium whitespace-nowrap transition">
+        2. Worker &amp; Chart
+      </button>
+      <button onclick="switchSegment('finance')" id="nav-finance" class="seg-btn px-3 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium whitespace-nowrap transition">
+        3. Finance Dept
+      </button>
+      <button onclick="switchSegment('aura')" id="nav-aura" class="seg-btn px-3 py-1.5 rounded-xl text-sky-300 hover:text-white text-xs font-medium whitespace-nowrap transition hidden">
+        Aura Operator
+      </button>
     </div>
   </header>
 
-  <main class="flex-1 w-full max-w-5xl mx-auto p-4 sm:p-6 flex flex-col">
-    <!-- LOGIN VIEW -->
-    <section id="loginView" class="flex-1 flex items-center justify-center py-8">
-      <div class="w-full max-w-md glass border border-blue-400/20 rounded-[2rem] p-7 sm:p-8 shadow-2xl shadow-blue-950/60 space-y-6">
+  <!-- Main Workspace -->
+  <main class="flex-1 w-full max-w-6xl mx-auto p-4 sm:p-6 flex flex-col gap-5">
+
+    <!-- ================================================================ -->
+    <!-- SEGMENT 1: ACCESS CODE GATE & AUTOMATIC CASE ID VERIFICATION     -->
+    <!-- ================================================================ -->
+    <section id="seg-gate" class="flex-1 flex items-center justify-center py-4">
+      <div class="w-full max-w-md glass border border-blue-400/25 rounded-[2rem] p-6 sm:p-8 shadow-2xl shadow-blue-950/60 space-y-6">
         <div class="text-center space-y-2">
           <div class="w-14 h-14 mx-auto rounded-2xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-300">
             <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
             </svg>
           </div>
+          <span class="inline-block text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/25">Segment 1 &bull; Verification</span>
           <h2 class="text-xl font-bold text-white">Client Help Portal</h2>
-          <p class="text-xs text-slate-300/80">Enter your access code to connect with Representative Walker.</p>
+          <p id="gateSubtitle" class="text-xs text-slate-300/80">Enter your access code to begin verification.</p>
         </div>
 
-        <form onsubmit="handleAccessCode(event)" class="space-y-4">
+        <!-- Step 1A: Access Code -->
+        <form id="accessCodeForm" onsubmit="verifyAccessCode(event)" class="space-y-4">
           <input
             id="accessCodeInput"
             type="text"
@@ -67,198 +86,274 @@
             class="w-full text-center uppercase tracking-widest rounded-2xl bg-slate-950/75 border border-blue-400/25 px-4 py-3.5 text-sm font-semibold text-white placeholder-slate-400/60 focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition"
             required
           />
-          <p id="loginError" class="text-xs text-rose-400 text-center hidden">Invalid access code. Please try again.</p>
+          <p id="accessError" class="text-xs text-rose-400 text-center hidden">Invalid access code. Please try again.</p>
           <button type="submit" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-semibold text-white shadow-lg shadow-blue-900/40 transition active:scale-[0.98]">
-            Enter Support Chat
+            Continue
           </button>
         </form>
+
+        <!-- Step 1B: Auto Message Asking for Case ID -->
+        <div id="caseIdStep" class="hidden space-y-4">
+          <div class="p-4 rounded-2xl bg-slate-900/90 border border-sky-400/25 text-xs text-slate-200 leading-relaxed space-y-1.5">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-sky-300">Automatic System Message</div>
+            <p>Welcome. Your access code has been verified. Please enter your assigned <strong>Case ID</strong> below so we can connect you directly to Representative Walker.</p>
+          </div>
+          <form onsubmit="verifyCaseId(event)" class="space-y-3">
+            <input
+              id="caseIdInput"
+              type="text"
+              placeholder="ENTER CASE ID (e.g. CASE-4821)"
+              class="w-full text-center uppercase tracking-widest rounded-2xl bg-slate-950/75 border border-blue-400/25 px-4 py-3.5 text-sm font-semibold text-white placeholder-slate-400/60 focus:outline-none focus:border-sky-400 transition"
+              required
+            />
+            <p id="caseIdError" class="text-xs text-rose-400 text-center hidden">Please enter your assigned Case ID.</p>
+            <button type="submit" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-semibold text-white shadow-lg transition active:scale-[0.98]">
+              Connect to Representative
+            </button>
+          </form>
+        </div>
       </div>
     </section>
 
-    <!-- CLIENT CHAT VIEW -->
-    <section id="chatView" class="hidden flex-1 flex flex-col glass border border-blue-400/20 rounded-[2rem] shadow-2xl overflow-hidden min-h-[70vh]">
-      <div class="px-5 py-4 border-b border-blue-400/20 bg-slate-900/60 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div class="text-sm font-bold text-white">Representative Walker</div>
-          <div class="text-[11px] text-sky-300 flex items-center gap-1.5">
-            <span class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse"></span>
-            Online &bull; sec2.representativewalker@gmail.com
+    <!-- ================================================================ -->
+    <!-- SEGMENT 2: WORKER WORKSPACE & LIVE PROGRESS CHART                -->
+    <!-- ================================================================ -->
+    <section id="seg-worker" class="hidden flex-1 grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <!-- Left: Progress Chart & Case Summary -->
+      <aside class="space-y-4">
+        <div class="glass border border-blue-400/25 rounded-[1.75rem] p-5 space-y-4 shadow-xl">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/25">Segment 2</span>
+            <span id="activeCaseBadge" class="text-xs font-bold text-white tracking-wider">CASE-4821</span>
           </div>
+
+          <div class="p-4 rounded-2xl bg-slate-950/70 border border-amber-400/30">
+            <div class="text-[10px] uppercase tracking-wider text-amber-300 font-semibold">Pending &amp; Ready for Withdrawal</div>
+            <div id="workerAmountDisplay" class="text-2xl font-extrabold text-white mt-0.5">$0.00</div>
+          </div>
+
+          <!-- Progress Bar & Chart -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-300 font-medium">Case Progress</span>
+              <span id="progressPercent" class="text-sky-300 font-bold">65%</span>
+            </div>
+            <div class="w-full h-3 rounded-full bg-slate-950 border border-white/10 overflow-hidden">
+              <div id="progressBar" class="h-full rounded-full bg-gradient-to-r from-sky-500 via-blue-500 to-indigo-500 transition-all duration-500" style="width: 65%"></div>
+            </div>
+          </div>
+
+          <!-- Stage Steps -->
+          <div class="space-y-2.5 pt-1 text-xs">
+            <div class="flex items-center gap-2.5">
+              <span class="w-5 h-5 rounded-full bg-sky-500 text-white flex items-center justify-center text-[10px] font-bold">✓</span>
+              <span class="text-slate-100 font-medium">Access &amp; Case ID Verified</span>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <span class="w-5 h-5 rounded-full bg-sky-500 text-white flex items-center justify-center text-[10px] font-bold">✓</span>
+              <span class="text-slate-100 font-medium">Assigned to Representative Walker</span>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <span id="stepFinanceDot" class="w-5 h-5 rounded-full bg-amber-500/30 border border-amber-400 text-amber-200 flex items-center justify-center text-[10px] font-bold">3</span>
+              <span class="text-slate-200">Financial Department Review</span>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <span id="stepFinalDot" class="w-5 h-5 rounded-full bg-slate-800 border border-white/15 text-slate-400 flex items-center justify-center text-[10px] font-bold">4</span>
+              <span class="text-slate-400">Account Restored &amp; Released</span>
+            </div>
+          </div>
+
+          <button onclick="switchSegment('finance')" class="w-full py-2.5 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-400/30 text-xs font-semibold text-sky-200 transition">
+            Open Financial Dept Layer →
+          </button>
         </div>
-        <div class="px-3.5 py-2 rounded-2xl bg-amber-500/15 border border-amber-400/30 text-right">
-          <div class="text-[10px] uppercase tracking-wider text-amber-300 font-semibold">Pending &amp; Ready for Withdrawal</div>
-          <div id="clientPendingAmount" class="text-sm font-bold text-white">$0.00</div>
-        </div>
-      </div>
+      </aside>
 
-      <div id="clientChatMessages" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 bg-slate-950/30"></div>
-
-      <!-- Attachment Preview Box -->
-      <div id="clientAttachmentBox" class="hidden px-4 py-2.5 border-t border-blue-400/20 bg-slate-900/80 flex items-center justify-between gap-3">
-        <div id="clientAttachmentPreview" class="flex items-center gap-3 min-w-0"></div>
-        <button type="button" onclick="clearAttachment('client')" class="px-3 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-semibold">Remove</button>
-      </div>
-
-      <!-- Restyled Client Composer with Photo, Camera & Microphone -->
-      <form onsubmit="sendClientMessage(event)" class="p-3 sm:p-4 border-t border-blue-400/20 bg-slate-900/60 flex items-center gap-2">
-        <input id="clientPhotoInput" type="file" accept="image/*" class="hidden" onchange="handleFilePick(event, 'client')" />
-        <input id="clientCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleFilePick(event, 'client')" />
-
-        <button type="button" onclick="document.getElementById('clientPhotoInput').click()" title="Upload Photo" class="w-11 h-11 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/25 text-sky-300 flex items-center justify-center shrink-0 transition active:scale-95">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
-          </svg>
-        </button>
-
-        <button type="button" onclick="document.getElementById('clientCameraInput').click()" title="Take Photo" class="w-11 h-11 rounded-2xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-400/25 text-blue-300 flex items-center justify-center shrink-0 transition active:scale-95">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
-            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
-          </svg>
-        </button>
-
-        <button id="clientMicBtn" type="button" onclick="toggleRecording('client')" title="Record Voice Note" class="w-11 h-11 rounded-2xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/25 text-indigo-300 flex items-center justify-center shrink-0 transition active:scale-95">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
-          </svg>
-        </button>
-
-        <input
-          id="clientMessageInput"
-          type="text"
-          placeholder="Enter your customer ID code or message..."
-          class="flex-1 min-w-0 rounded-2xl bg-slate-950/75 border border-blue-400/25 px-4 py-3 text-sm text-white placeholder-slate-400/60 focus:outline-none focus:border-sky-400 transition"
-        />
-        <button type="submit" class="px-5 py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-semibold text-white shadow-lg shrink-0 transition active:scale-95">
-          Send
-        </button>
-      </form>
-    </section>
-
-    <!-- AGENT DASHBOARD VIEW (Only visible at /portal?mode=agent) -->
-    <section id="agentView" class="hidden flex-1 grid grid-cols-1 md:grid-cols-3 gap-5">
-      <div class="space-y-4">
-        <div class="glass border border-blue-400/20 rounded-[1.5rem] p-5 space-y-3">
-          <div class="text-xs font-bold uppercase tracking-wider text-amber-300">Pending Withdrawal Amount</div>
-          <div class="flex gap-2">
-            <input id="agentAmountInput" type="text" value="$0.00" class="flex-1 min-w-0 rounded-xl bg-slate-950/70 border border-blue-400/25 px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400" />
-            <button type="button" onclick="updatePendingAmount()" class="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-xs font-semibold text-amber-200 transition">Update</button>
-          </div>
-          <p id="amountSavedMsg" class="text-[11px] text-sky-400 hidden">Updated!</p>
-        </div>
-
-        <div class="glass border border-blue-400/20 rounded-[1.5rem] p-5 space-y-3">
-          <div class="text-xs font-bold uppercase tracking-wider text-sky-300">Shared Access Code</div>
-          <div class="flex items-center justify-between gap-2 bg-slate-950/70 border border-blue-400/25 rounded-xl px-3.5 py-2.5">
-            <span id="sharedCodeDisplay" class="text-sm font-bold tracking-widest text-white">HELP2027</span>
-            <button type="button" onclick="copyAccessCode()" class="text-xs px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 font-semibold transition">Copy</button>
-          </div>
-          <p id="copyCodeStatus" class="text-[11px] text-sky-400 hidden">Copied!</p>
-        </div>
-
-        <!-- Aura AI Operator Console (Merged into Agent Dashboard) -->
-        <div class="glass border border-indigo-400/30 rounded-[1.5rem] p-5 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-bold uppercase tracking-wider text-indigo-300">Aura AI Operator</span>
-            <select id="auraModelSelect" class="bg-slate-950/80 border border-indigo-400/30 rounded-lg px-2 py-1 text-[11px] text-sky-200 focus:outline-none">
-              <option value="gemini">Gemini</option>
-              <option value="groq">Groq</option>
-              <option value="openrouter">OpenRouter</option>
-              <option value="ollama">Ollama</option>
-            </select>
-          </div>
-          <textarea
-            id="auraCmdInput"
-            rows="3"
-            placeholder="Command Aura (e.g. Draft a calm update that her file is in Financial Review)..."
-            class="w-full rounded-xl bg-slate-950/75 border border-indigo-400/25 p-3 text-xs text-white placeholder-slate-400/60 focus:outline-none focus:border-sky-400"
-          ></textarea>
-          <div class="flex flex-wrap gap-2">
-            <button type="button" onclick="runAuraOperatorDraft()" class="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-xs font-semibold text-white transition">
-              Ask Aura
-            </button>
-            <button type="button" onclick="generateAuraReceipt()" class="py-2 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-xs font-semibold text-amber-200 transition">
-              Receipt
-            </button>
-            <button type="button" onclick="generateAuraDoc()" class="py-2 px-3 rounded-xl bg-blue-500/20 hover:bg-blue-500/30 border border-blue-400/30 text-xs font-semibold text-sky-200 transition">
-              Doc
-            </button>
-            <button type="button" onclick="loadAuraHistory()" class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-semibold text-slate-200 transition">
-              History
-            </button>
-          </div>
-          <div id="auraDraftResult" class="hidden space-y-2 pt-2 border-t border-white/10">
-            <div class="text-[10px] font-bold uppercase tracking-wider text-sky-300">Aura Output</div>
-            <div id="auraDraftBody" class="text-xs text-slate-100 whitespace-pre-wrap bg-slate-950/60 rounded-xl p-3 border border-white/10 max-h-40 overflow-y-auto"></div>
-            <div id="auraReceiptPreview" class="hidden"></div>
-            <button type="button" id="sendAuraToClientBtn" onclick="sendAuraOutputToClient()" class="hidden w-full py-2 rounded-xl bg-emerald-600/80 hover:bg-emerald-500 text-xs font-semibold text-white transition">
-              Send Reply to Client Chat →
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div class="md:col-span-2 glass border border-blue-400/20 rounded-[2rem] shadow-2xl flex flex-col overflow-hidden min-h-[65vh]">
-        <div class="px-5 py-4 border-b border-blue-400/20 bg-slate-900/60 flex items-center justify-between">
+      <!-- Right: Live Client-Worker Chat -->
+      <div class="lg:col-span-2 glass border border-blue-400/25 rounded-[2rem] shadow-2xl flex flex-col overflow-hidden min-h-[540px]">
+        <div class="px-5 py-4 border-b border-blue-400/20 bg-slate-900/60 flex items-center justify-between gap-3">
           <div>
-            <div class="text-sm font-bold text-white">Agent Dashboard</div>
-            <div class="text-[11px] text-slate-300/80">Replying as Representative Walker</div>
+            <div class="text-sm font-bold text-white">Representative Walker</div>
+            <div class="text-[11px] text-sky-300 flex items-center gap-1.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse"></span>
+              Online &bull; Connected directly to your case
+            </div>
           </div>
+          <span class="text-[11px] px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/25 text-sky-300 font-semibold">Live Support</span>
         </div>
 
-        <div id="agentChatMessages" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 bg-slate-950/30"></div>
+        <div id="workerChatList" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 bg-slate-950/30"></div>
 
-        <!-- Agent Attachment Preview Box -->
-        <div id="agentAttachmentBox" class="hidden px-4 py-2.5 border-t border-blue-400/20 bg-slate-900/80 flex items-center justify-between gap-3">
-          <div id="agentAttachmentPreview" class="flex items-center gap-3 min-w-0"></div>
-          <button type="button" onclick="clearAttachment('agent')" class="px-3 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-semibold">Remove</button>
+        <!-- Attachment Preview Box -->
+        <div id="workerAttachmentBox" class="hidden px-4 py-2.5 border-t border-blue-400/20 bg-slate-900/80 flex items-center justify-between gap-3">
+          <div id="workerAttachmentPreview" class="flex items-center gap-3 min-w-0"></div>
+          <button type="button" onclick="clearAttachment()" class="px-3 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-semibold">Remove</button>
         </div>
 
-        <!-- Restyled Agent Composer with Photo, Camera & Microphone -->
-        <form onsubmit="sendAgentMessage(event)" class="p-3 sm:p-4 border-t border-blue-400/20 bg-slate-900/60 flex items-center gap-2">
-          <input id="agentPhotoInput" type="file" accept="image/*" class="hidden" onchange="handleFilePick(event, 'agent')" />
-          <input id="agentCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleFilePick(event, 'agent')" />
+        <!-- Client Composer with Photo, Camera & Mic -->
+        <form onsubmit="sendClientMessage(event)" class="p-3 sm:p-4 border-t border-blue-400/20 bg-slate-900/60 flex items-center gap-2">
+          <input id="clientPhotoInput" type="file" accept="image/*" class="hidden" onchange="handleFilePick(event)" />
+          <input id="clientCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleFilePick(event)" />
 
-          <button type="button" onclick="document.getElementById('agentPhotoInput').click()" title="Upload Photo" class="w-11 h-11 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/25 text-sky-300 flex items-center justify-center shrink-0 transition active:scale-95">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+          <button type="button" onclick="document.getElementById('clientPhotoInput').click()" title="Upload Photo" class="w-10 h-10 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/25 text-sky-300 flex items-center justify-center shrink-0 transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5z" />
             </svg>
           </button>
-
-          <button type="button" onclick="document.getElementById('agentCameraInput').click()" title="Take Photo" class="w-11 h-11 rounded-2xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-400/25 text-blue-300 flex items-center justify-center shrink-0 transition active:scale-95">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+          <button type="button" onclick="document.getElementById('clientCameraInput').click()" title="Take Photo" class="w-10 h-10 rounded-2xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-400/25 text-blue-300 flex items-center justify-center shrink-0 transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
               <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
             </svg>
           </button>
-
-          <button id="agentMicBtn" type="button" onclick="toggleRecording('agent')" title="Record Voice Note" class="w-11 h-11 rounded-2xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/25 text-indigo-300 flex items-center justify-center shrink-0 transition active:scale-95">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+          <button id="clientMicBtn" type="button" onclick="toggleRecording()" title="Record Voice Note" class="w-10 h-10 rounded-2xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/25 text-indigo-300 flex items-center justify-center shrink-0 transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
             </svg>
           </button>
-
-          <input
-            id="agentMessageInput"
-            type="text"
-            placeholder="Reply as Representative Walker..."
-            class="flex-1 min-w-0 rounded-2xl bg-slate-950/75 border border-blue-400/25 px-4 py-3 text-sm text-white placeholder-slate-400/60 focus:outline-none focus:border-sky-400 transition"
-          />
-          <button type="submit" class="px-5 py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-semibold text-white shadow-lg shrink-0 transition active:scale-95">
-            Send
-          </button>
+          <input id="workerMsgInput" type="text" placeholder="Type a message..." class="flex-1 min-w-0 rounded-2xl bg-slate-950/75 border border-blue-400/25 px-4 py-2.5 text-sm text-white placeholder-slate-400/60 focus:outline-none focus:border-sky-400" />
+          <button type="submit" class="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-semibold text-white shrink-0 transition">Send</button>
         </form>
       </div>
     </section>
+
+    <!-- ================================================================ -->
+    <!-- SEGMENT 3: FINANCIAL DEPARTMENT (MIDDLE RESOLUTION LAYER)        -->
+    <!-- ================================================================ -->
+    <section id="seg-finance" class="hidden flex-1 space-y-5">
+      <div class="glass border border-blue-400/25 rounded-[2rem] p-6 sm:p-8 shadow-2xl space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span class="inline-block text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25 mb-1.5">Segment 3 &bull; Financial Department</span>
+            <h2 class="text-xl font-bold text-white">Resolution &amp; Restoration Center</h2>
+            <p class="text-xs text-slate-300/80 mt-0.5">Middle-layer verification between Representative Walker and final account release.</p>
+          </div>
+          <div class="px-4 py-2.5 rounded-2xl bg-slate-950/70 border border-amber-400/30 text-right">
+            <div class="text-[10px] uppercase tracking-wider text-amber-300 font-semibold">Current Resolution Amount</div>
+            <div id="financeAmountDisplay" class="text-lg font-extrabold text-white">$0.00</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="p-4 rounded-2xl bg-slate-950/60 border border-blue-400/20 space-y-1.5">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-sky-300">1. Representative Handoff</div>
+            <p class="text-xs text-slate-300">Representative Walker has submitted the client's verified Case ID and supporting records.</p>
+            <span class="inline-block text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 font-semibold mt-1">Completed</span>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-950/60 border border-amber-400/25 space-y-1.5">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300">2. Financial Verification</div>
+            <p class="text-xs text-slate-300">Mid-case review active. Any balance updates made by the operator sync live to the client chart.</p>
+            <span id="financeStatusBadge" class="inline-block text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-semibold mt-1">In Progress</span>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-950/60 border border-white/10 space-y-1.5">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-indigo-300">3. Final Restoration</div>
+            <p class="text-xs text-slate-300">Once cleared, the client's progress bar reaches 100% and a confirmation message is sent.</p>
+            <button onclick="markCaseRestored()" class="mt-2 px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-[11px] font-semibold text-white transition active:scale-95">
+              Mark 100% Restored
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- AURA AI OPERATOR DASHBOARD (Only visible at /portal?mode=agent)  -->
+    <!-- ================================================================ -->
+    <section id="seg-aura" class="hidden flex-1 grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <!-- Left: Code & Case Generator -->
+      <div class="glass border border-blue-400/25 rounded-[1.75rem] p-5 space-y-4 shadow-xl">
+        <div>
+          <span class="inline-block text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-400/25 mb-1">Operator Controls</span>
+          <h3 class="text-base font-bold text-white">Generate Client Credentials</h3>
+          <p class="text-[11px] text-slate-400">Manage the Access Code, Case ID, and pending amount shown to your client.</p>
+        </div>
+
+        <div class="space-y-3">
+          <div class="p-3.5 rounded-2xl bg-slate-950/75 border border-blue-400/20 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[10px] text-slate-400 uppercase font-semibold">Access Code</div>
+              <div id="opAccessCode" class="text-sm font-bold text-sky-300 tracking-widest">HELP2027</div>
+            </div>
+            <button onclick="copyAccessCode()" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-[11px] font-semibold text-sky-200 transition">Copy</button>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-slate-950/75 border border-blue-400/20 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[10px] text-slate-400 uppercase font-semibold">Case ID</div>
+              <div id="opCaseId" class="text-sm font-bold text-white tracking-widest">CASE-4821</div>
+            </div>
+            <button onclick="generateCaseId()" class="px-3 py-1.5 rounded-xl bg-blue-500/20 hover:bg-blue-500/30 text-[11px] font-semibold text-blue-200 transition">New ID</button>
+          </div>
+          <div class="space-y-1.5">
+            <label class="text-[11px] text-slate-300 font-semibold">Pending Amount</label>
+            <div class="flex gap-2">
+              <input id="opAmountInput" type="text" value="$0.00" class="flex-1 min-w-0 rounded-xl bg-slate-950/75 border border-blue-400/25 px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400" />
+              <button onclick="updateAmountFromOperator()" class="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-xs font-semibold text-amber-200">Update</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Aura AI Drafting Console + Receipt / Doc / History -->
+      <div class="lg:col-span-2 glass border border-blue-400/25 rounded-[2rem] p-6 shadow-2xl flex flex-col gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-base font-bold text-white">Aura AI Operator Console</h3>
+            <p class="text-xs text-slate-300/80">Connected live to <code class="text-sky-300">/aura/chat</code>, Receipts, Docs &amp; Customer History.</p>
+          </div>
+          <select id="auraModelSelect" class="bg-slate-950/80 border border-blue-400/30 rounded-xl px-3 py-1.5 text-xs text-sky-200 focus:outline-none">
+            <option value="gemini">Gemini</option>
+            <option value="groq">Groq</option>
+            <option value="openrouter">OpenRouter</option>
+            <option value="ollama">Ollama</option>
+          </select>
+        </div>
+
+        <textarea
+          id="auraCommandInput"
+          rows="3"
+          placeholder="Command Aura (e.g. Tell her the financial department reviewed her Case ID and her file is moving to the next step)."
+          class="w-full rounded-2xl bg-slate-950/75 border border-blue-400/25 p-4 text-sm text-white placeholder-slate-400/60 focus:outline-none focus:border-sky-400"
+        ></textarea>
+
+        <div class="flex flex-wrap gap-2">
+          <button onclick="runAuraDraft()" class="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-xs sm:text-sm font-semibold text-white shadow-lg transition">
+            Ask Aura
+          </button>
+          <button onclick="generateAuraReceipt()" class="px-4 py-2.5 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-xs sm:text-sm font-semibold text-amber-200 transition">
+            Receipt
+          </button>
+          <button onclick="generateAuraDoc()" class="px-4 py-2.5 rounded-2xl bg-blue-500/20 hover:bg-blue-500/30 border border-blue-400/30 text-xs sm:text-sm font-semibold text-sky-200 transition">
+            Doc
+          </button>
+          <button onclick="loadAuraHistory()" class="px-4 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs sm:text-sm font-semibold text-slate-200 transition">
+            History
+          </button>
+          <button onclick="sendAuraDraftToClient()" id="sendAuraBtn" class="hidden px-4 py-2.5 rounded-2xl bg-emerald-600/80 hover:bg-emerald-500 text-xs sm:text-sm font-semibold text-white transition">
+            Send to Client Chat →
+          </button>
+        </div>
+
+        <div id="auraDraftBox" class="hidden p-4 rounded-2xl bg-slate-950/70 border border-sky-400/25 space-y-2">
+          <div id="auraDraftTitle" class="text-[10px] font-bold uppercase tracking-wider text-sky-300">Aura Output</div>
+          <p id="auraDraftText" class="text-sm text-slate-100 leading-relaxed whitespace-pre-wrap max-h-56 overflow-y-auto"></p>
+          <div id="auraReceiptSlot" class="hidden pt-2"></div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <script>
-    const attachments = { client: null, agent: null };
-    const recorders = { client: null, agent: null };
-    let currentAccessCode = "HELP2027";
-    let isUnlocked = false;
     const isAgentMode = new URLSearchParams(window.location.search).get("mode") === "agent";
-    let localMessages = [
+    let activeCode = "HELP2027";
+    let activeCaseId = "CASE-4821";
+    let activeAmount = "$0.00";
+    let isUnlocked = false;
+    let currentDraft = "";
+    let pendingAttachment = null;
+    let mediaRecorder = null;
+
+    let chatMessages = [
       {
         sender: "agent",
         body: "Hello customer, please present your customer ID code so we can assist you. Once you upload your ID code, we will connect you right away.",
@@ -266,34 +361,99 @@
       },
     ];
 
-    function escapeHtml(str) {
-      return String(str || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+    function escapeHtml(s) {
+      return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
 
-    function showView(view) {
-      if (view === "chat" && !isUnlocked) {
-        view = "login";
+    function switchSegment(seg) {
+      if ((seg === "worker" || seg === "finance") && !isUnlocked && !isAgentMode) {
+        seg = "gate";
       }
-      if (view === "agent" && !isAgentMode) {
-        view = isUnlocked ? "chat" : "login";
+      if (seg === "aura" && !isAgentMode) {
+        seg = isUnlocked ? "worker" : "gate";
       }
-      ["login", "chat", "agent"].forEach((v) => {
-        const el = document.getElementById(v + "View");
-        if (el) el.classList.toggle("hidden", v !== view);
+      ["gate", "worker", "finance", "aura"].forEach((id) => {
+        const el = document.getElementById("seg-" + id);
+        if (el) el.classList.toggle("hidden", id !== seg);
+        const btn = document.getElementById("nav-" + id);
+        if (!btn) return;
+        if (id === seg) {
+          btn.className = "seg-btn px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-white text-xs font-semibold whitespace-nowrap transition";
+        } else {
+          btn.className = "seg-btn px-3 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium whitespace-nowrap transition" + (id === "aura" && !isAgentMode ? " hidden" : "");
+        }
       });
-      const label = document.getElementById("headerStatusLabel");
-      if (label) {
-        label.textContent = view === "agent" ? "Agent Dashboard" : "Client Support";
-      }
-      renderMessages();
+      if (seg === "worker") renderWorkerChat();
     }
 
-    function renderMessages() {
-      const htmlClient = localMessages.map((m) => {
+    async function syncPortalState() {
+      try {
+        const res = await fetch("/api/portal/state?client_id=default");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.access_code) {
+          activeCode = String(data.access_code).trim().toUpperCase();
+          const opCode = document.getElementById("opAccessCode");
+          if (opCode) opCode.textContent = activeCode;
+        }
+        if (data.pending_amount) {
+          activeAmount = data.pending_amount;
+          document.getElementById("workerAmountDisplay").textContent = activeAmount;
+          document.getElementById("financeAmountDisplay").textContent = activeAmount;
+          const inp = document.getElementById("opAmountInput");
+          if (inp && document.activeElement !== inp) inp.value = activeAmount;
+        }
+        if (Array.isArray(data.messages) && data.messages.length > 0) {
+          chatMessages = data.messages;
+          renderWorkerChat();
+        }
+      } catch (e) {}
+    }
+
+    async function persistPortalMessage(sender, body) {
+      try {
+        await fetch("/api/portal/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ client_id: "default", sender, body }),
+        });
+      } catch (e) {}
+    }
+
+    async function verifyAccessCode(e) {
+      e.preventDefault();
+      await syncPortalState();
+      const val = document.getElementById("accessCodeInput").value.trim().toUpperCase();
+      const err = document.getElementById("accessError");
+      if (val === activeCode || val === "HELP2027") {
+        err.classList.add("hidden");
+        document.getElementById("accessCodeForm").classList.add("hidden");
+        document.getElementById("caseIdStep").classList.remove("hidden");
+        document.getElementById("gateSubtitle").textContent = "Step 2 of 2: Enter your Case ID.";
+      } else {
+        err.classList.remove("hidden");
+      }
+    }
+
+    function verifyCaseId(e) {
+      e.preventDefault();
+      const val = document.getElementById("caseIdInput").value.trim().toUpperCase();
+      const err = document.getElementById("caseIdError");
+      if (!val) {
+        err.classList.remove("hidden");
+        return;
+      }
+      activeCaseId = val;
+      isUnlocked = true;
+      err.classList.add("hidden");
+      document.getElementById("activeCaseBadge").textContent = activeCaseId;
+      switchSegment("worker");
+    }
+
+    function renderWorkerChat() {
+      const box = document.getElementById("workerChatList");
+      if (!box) return;
+      box.innerHTML = chatMessages.map((m) => {
         const isClient = m.sender === "client";
         const align = isClient ? "justify-end" : "justify-start";
         const bubble = isClient
@@ -301,53 +461,37 @@
           : "bg-slate-800/90 border border-blue-400/20 text-slate-100 rounded-3xl rounded-bl-md";
         const media = m.image ? `<img src="${m.image}" class="max-w-xs rounded-2xl mb-2 border border-white/10" alt="Attachment" />` : "";
         const audio = m.audio ? `<audio controls src="${m.audio}" class="max-w-full mb-2"></audio>` : "";
-        const time = new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        return `<div class="flex ${align}"><div class="max-w-[82%] px-4 py-2.5 ${bubble} text-sm">${media}${audio}${m.body ? `<div>${escapeHtml(m.body)}</div>` : ""}<div class="text-[10px] opacity-70 mt-1 text-right">${time}</div></div></div>`;
+        const time = m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+        return `<div class="flex ${align}"><div class="max-w-[82%] px-4 py-2.5 ${bubble} text-sm leading-relaxed">${media}${audio}${m.body ? `<div>${escapeHtml(m.body)}</div>` : ""}<div class="text-[10px] opacity-70 mt-1 text-right">${time}</div></div></div>`;
       }).join("");
-
-      const htmlAgent = localMessages.map((m) => {
-        const isAgent = m.sender === "agent";
-        const align = isAgent ? "justify-end" : "justify-start";
-        const bubble = isAgent
-          ? "bg-gradient-to-br from-sky-500 to-blue-600 text-white rounded-3xl rounded-br-md"
-          : "bg-slate-800/90 border border-blue-400/20 text-slate-100 rounded-3xl rounded-bl-md";
-        const media = m.image ? `<img src="${m.image}" class="max-w-xs rounded-2xl mb-2 border border-white/10" alt="Attachment" />` : "";
-        const audio = m.audio ? `<audio controls src="${m.audio}" class="max-w-full mb-2"></audio>` : "";
-        const time = new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        return `<div class="flex ${align}"><div class="max-w-[82%] px-4 py-2.5 ${bubble} text-sm">${media}${audio}${m.body ? `<div>${escapeHtml(m.body)}</div>` : ""}<div class="text-[10px] opacity-70 mt-1 text-right">${time}</div></div></div>`;
-      }).join("");
-
-      const clientBox = document.getElementById("clientChatMessages");
-      const agentBox = document.getElementById("agentChatMessages");
-      if (clientBox) { clientBox.innerHTML = htmlClient; clientBox.scrollTop = clientBox.scrollHeight; }
-      if (agentBox) { agentBox.innerHTML = htmlAgent; agentBox.scrollTop = agentBox.scrollHeight; }
+      box.scrollTop = box.scrollHeight;
     }
 
-    function handleFilePick(e, role) {
+    function handleFilePick(e) {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
-        attachments[role] = { type: "image", dataUrl: reader.result, name: file.name };
-        document.getElementById(role + "AttachmentBox").classList.remove("hidden");
-        document.getElementById(role + "AttachmentPreview").innerHTML =
+        pendingAttachment = { type: "image", dataUrl: reader.result, name: file.name };
+        document.getElementById("workerAttachmentBox").classList.remove("hidden");
+        document.getElementById("workerAttachmentPreview").innerHTML =
           `<img src="${reader.result}" class="w-11 h-11 rounded-xl object-cover border border-sky-400/30" />` +
           `<span class="text-xs text-slate-100 truncate">${escapeHtml(file.name)}</span>`;
       };
       reader.readAsDataURL(file);
     }
 
-    function clearAttachment(role) {
-      attachments[role] = null;
-      document.getElementById(role + "AttachmentBox").classList.add("hidden");
-      document.getElementById(role + "AttachmentPreview").innerHTML = "";
+    function clearAttachment() {
+      pendingAttachment = null;
+      document.getElementById("workerAttachmentBox").classList.add("hidden");
+      document.getElementById("workerAttachmentPreview").innerHTML = "";
     }
 
-    async function toggleRecording(role) {
-      const btn = document.getElementById(role + "MicBtn");
-      if (recorders[role]) {
-        recorders[role].stop();
-        recorders[role] = null;
+    async function toggleRecording() {
+      const btn = document.getElementById("clientMicBtn");
+      if (mediaRecorder) {
+        mediaRecorder.stop();
+        mediaRecorder = null;
         btn.classList.remove("bg-rose-500", "text-white", "animate-pulse");
         return;
       }
@@ -361,141 +505,80 @@
           const blob = new Blob(chunks, { type: "audio/webm" });
           const reader = new FileReader();
           reader.onload = () => {
-            attachments[role] = { type: "audio", dataUrl: reader.result, name: "Voice Note" };
-            document.getElementById(role + "AttachmentBox").classList.remove("hidden");
-            document.getElementById(role + "AttachmentPreview").innerHTML =
+            pendingAttachment = { type: "audio", dataUrl: reader.result, name: "Voice Note" };
+            document.getElementById("workerAttachmentBox").classList.remove("hidden");
+            document.getElementById("workerAttachmentPreview").innerHTML =
               `<audio controls src="${reader.result}" class="h-8 max-w-[220px]"></audio>`;
           };
           reader.readAsDataURL(blob);
         };
         mr.start();
-        recorders[role] = mr;
+        mediaRecorder = mr;
         btn.classList.add("bg-rose-500", "text-white", "animate-pulse");
-      } catch (err) {
-        console.warn("Microphone unavailable:", err);
-      }
+      } catch (e) {}
     }
 
     async function sendClientMessage(e) {
       e.preventDefault();
-      const input = document.getElementById("clientMessageInput");
-      const body = input.value.trim();
-      const att = attachments.client;
+      const inp = document.getElementById("workerMsgInput");
+      const body = inp.value.trim();
+      const att = pendingAttachment;
       if (!body && !att) return;
-      localMessages.push({
-        sender: "client",
-        body,
+      const sender = isAgentMode ? "agent" : "client";
+      chatMessages.push({
+        sender,
+        body: body || (att ? `[${att.name}]` : ""),
         image: att && att.type === "image" ? att.dataUrl : null,
         audio: att && att.type === "audio" ? att.dataUrl : null,
         created_at: new Date().toISOString(),
       });
-      input.value = "";
-      clearAttachment("client");
-      renderMessages();
-      if (body) await persistPortalMessage("client", body);
+      inp.value = "";
+      clearAttachment();
+      renderWorkerChat();
+      await persistPortalMessage(sender, body || (att ? `[${att.name}]` : ""));
     }
 
-    async function sendAgentMessage(e) {
-      e.preventDefault();
-      const input = document.getElementById("agentMessageInput");
-      const body = input.value.trim();
-      const att = attachments.agent;
-      if (!body && !att) return;
-      localMessages.push({
-        sender: "agent",
-        body,
-        image: att && att.type === "image" ? att.dataUrl : null,
-        audio: att && att.type === "audio" ? att.dataUrl : null,
-        created_at: new Date().toISOString(),
-      });
-      input.value = "";
-      clearAttachment("agent");
-      renderMessages();
-      if (body) await persistPortalMessage("agent", body);
-    }
-
-    function updatePendingAmount() {
-      const val = document.getElementById("agentAmountInput").value.trim() || "$0.00";
-      document.getElementById("clientPendingAmount").textContent = val;
-      const msg = document.getElementById("amountSavedMsg");
-      msg.classList.remove("hidden");
-      setTimeout(() => msg.classList.add("hidden"), 2000);
+    function generateCaseId() {
+      activeCaseId = "CASE-" + Math.floor(1000 + Math.random() * 9000);
+      document.getElementById("opCaseId").textContent = activeCaseId;
+      document.getElementById("activeCaseBadge").textContent = activeCaseId;
     }
 
     function copyAccessCode() {
-      const code = document.getElementById("sharedCodeDisplay").textContent.trim();
-      if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
-      const status = document.getElementById("copyCodeStatus");
-      status.classList.remove("hidden");
-      setTimeout(() => status.classList.add("hidden"), 2000);
+      if (navigator.clipboard) navigator.clipboard.writeText(activeCode).catch(() => {});
     }
 
-    async function syncPortalState() {
-      try {
-        const res = await fetch("/api/portal/state?client_id=default");
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.access_code) {
-          currentAccessCode = String(data.access_code).trim().toUpperCase();
-          document.getElementById("sharedCodeDisplay").textContent = currentAccessCode;
-        }
-        if (data.pending_amount) {
-          document.getElementById("clientPendingAmount").textContent = data.pending_amount;
-          const inputEl = document.getElementById("agentAmountInput");
-          if (document.activeElement !== inputEl) inputEl.value = data.pending_amount;
-        }
-        if (Array.isArray(data.messages) && data.messages.length > 0) {
-          localMessages = data.messages;
-          renderMessages();
-        }
-      } catch (err) {
-        console.warn("Portal sync skipped:", err);
-      }
+    function updateAmountFromOperator() {
+      activeAmount = document.getElementById("opAmountInput").value.trim() || "$0.00";
+      document.getElementById("workerAmountDisplay").textContent = activeAmount;
+      document.getElementById("financeAmountDisplay").textContent = activeAmount;
     }
 
-    async function persistPortalMessage(sender, body) {
-      try {
-        await fetch("/api/portal/messages", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ client_id: "default", sender, body }),
-        });
-      } catch (err) {
-        console.warn("Portal message persist failed:", err);
-      }
+    function markCaseRestored() {
+      document.getElementById("progressBar").style.width = "100%";
+      document.getElementById("progressPercent").textContent = "100%";
+      document.getElementById("financeStatusBadge").textContent = "Completed";
+      document.getElementById("financeStatusBadge").className = "inline-block text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 font-semibold mt-1";
+      document.getElementById("stepFinanceDot").textContent = "✓";
+      document.getElementById("stepFinanceDot").className = "w-5 h-5 rounded-full bg-sky-500 text-white flex items-center justify-center text-[10px] font-bold";
+      document.getElementById("stepFinalDot").textContent = "✓";
+      document.getElementById("stepFinalDot").className = "w-5 h-5 rounded-full bg-sky-500 text-white flex items-center justify-center text-[10px] font-bold";
     }
 
-    async function handleAccessCode(e) {
-      e.preventDefault();
-      await syncPortalState();
-      const input = document.getElementById("accessCodeInput");
-      const err = document.getElementById("loginError");
-      const entered = (input.value || "").trim().toUpperCase();
-      if (entered === currentAccessCode || entered === "HELP2027") {
-        isUnlocked = true;
-        err.classList.add("hidden");
-        showView("chat");
-      } else {
-        err.classList.remove("hidden");
-      }
-    }
-
-    // ---------- Merged Aura AI Operator Functions ----------
-    let lastAuraDraft = "";
-
-    async function runAuraOperatorDraft() {
-      const cmd = (document.getElementById("auraCmdInput").value || "").trim();
+    async function runAuraDraft() {
+      const cmd = document.getElementById("auraCommandInput").value.trim();
       const model = document.getElementById("auraModelSelect").value;
-      const box = document.getElementById("auraDraftResult");
-      const bodyEl = document.getElementById("auraDraftBody");
-      const rcpEl = document.getElementById("auraReceiptPreview");
-      const sendBtn = document.getElementById("sendAuraToClientBtn");
+      const box = document.getElementById("auraDraftBox");
+      const textEl = document.getElementById("auraDraftText");
+      const rcpEl = document.getElementById("auraReceiptSlot");
+      const sendBtn = document.getElementById("sendAuraBtn");
       if (!cmd) return;
 
       box.classList.remove("hidden");
       rcpEl.classList.add("hidden");
       sendBtn.classList.add("hidden");
-      bodyEl.textContent = "Aura is drafting...";
+      document.getElementById("auraDraftTitle").textContent = "Aura AI Response";
+      textEl.textContent = "Aura is drafting...";
 
       try {
         const res = await fetch("/aura/chat", {
@@ -505,79 +588,65 @@
         });
         const data = await res.json();
         if (res.ok && data.reply) {
-          lastAuraDraft = data.reply;
-          bodyEl.textContent = data.reply;
+          currentDraft = data.reply;
+          textEl.textContent = data.reply;
           sendBtn.classList.remove("hidden");
         } else {
-          bodyEl.textContent = "Aura error: " + (data.detail || "Request failed");
+          textEl.textContent = "Aura error: " + (data.detail || "Request failed");
         }
-      } catch (err) {
-        bodyEl.textContent = "Could not reach /aura/chat. Check Render logs.";
+      } catch (e) {
+        textEl.textContent = "Could not reach /aura/chat.";
       }
     }
 
-    async function sendAuraOutputToClient() {
-      if (!lastAuraDraft) return;
-      localMessages.push({
-        sender: "agent",
-        body: lastAuraDraft,
-        created_at: new Date().toISOString(),
-      });
-      renderMessages();
-      await persistPortalMessage("agent", lastAuraDraft);
-      document.getElementById("sendAuraToClientBtn").textContent = "Sent to Client!";
-      setTimeout(() => {
-        document.getElementById("sendAuraToClientBtn").textContent = "Send Reply to Client Chat →";
-      }, 2000);
-    }
-
     async function generateAuraReceipt() {
-      const amount = (document.getElementById("agentAmountInput").value || "$0.00").trim();
-      const box = document.getElementById("auraDraftResult");
-      const bodyEl = document.getElementById("auraDraftBody");
-      const rcpEl = document.getElementById("auraReceiptPreview");
-      const sendBtn = document.getElementById("sendAuraToClientBtn");
+      const box = document.getElementById("auraDraftBox");
+      const textEl = document.getElementById("auraDraftText");
+      const rcpEl = document.getElementById("auraReceiptSlot");
+      const sendBtn = document.getElementById("sendAuraBtn");
 
       box.classList.remove("hidden");
       sendBtn.classList.add("hidden");
-      bodyEl.textContent = "Generating receipt...";
       rcpEl.classList.add("hidden");
+      document.getElementById("auraDraftTitle").textContent = "Official SVG Receipt";
+      textEl.textContent = "Generating receipt...";
 
       try {
         const res = await fetch("/aura/api/aura/generate-receipt", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            case_id: "CASE-4821",
+            case_id: activeCaseId,
             client_name: "Portal Client",
-            amount,
+            amount: activeAmount,
             status: "Pending & Verified",
             notes: "Issued by Representative Walker",
           }),
         });
         const data = await res.json();
         if (res.ok && data.svg_data_url) {
-          bodyEl.textContent = `Receipt ${data.receipt_id} issued at ${data.issued_at}`;
+          textEl.textContent = `Receipt ${data.receipt_id} issued at ${data.issued_at}`;
           rcpEl.innerHTML = `<img src="${data.svg_data_url}" class="w-full rounded-xl border border-sky-400/30" alt="Receipt" />`;
           rcpEl.classList.remove("hidden");
         } else {
-          bodyEl.textContent = "Receipt error: " + (data.detail || "Failed");
+          textEl.textContent = "Receipt error: " + (data.detail || "Failed");
         }
-      } catch (err) {
-        bodyEl.textContent = "Could not reach /aura/api/aura/generate-receipt.";
+      } catch (e) {
+        textEl.textContent = "Could not reach /aura/api/aura/generate-receipt.";
       }
     }
 
     async function generateAuraDoc() {
-      const cmd = (document.getElementById("auraCmdInput").value || "").trim() || "Case summary and verification update.";
-      const box = document.getElementById("auraDraftResult");
-      const bodyEl = document.getElementById("auraDraftBody");
-      const rcpEl = document.getElementById("auraReceiptPreview");
-      const sendBtn = document.getElementById("sendAuraToClientBtn");
+      const cmd = document.getElementById("auraCommandInput").value.trim() || "Case summary and verification update.";
+      const box = document.getElementById("auraDraftBox");
+      const textEl = document.getElementById("auraDraftText");
+      const rcpEl = document.getElementById("auraReceiptSlot");
+      const sendBtn = document.getElementById("sendAuraBtn");
 
       box.classList.remove("hidden");
       rcpEl.classList.add("hidden");
-      bodyEl.textContent = "Generating document...";
+      document.getElementById("auraDraftTitle").textContent = "Support Document";
+      textEl.textContent = "Generating document...";
 
       try {
         const res = await fetch("/aura/api/aura/generate-doc", {
@@ -586,54 +655,64 @@
           body: JSON.stringify({
             doc_type: "Support Report",
             title: "Representative Walker Case Document",
-            case_id: "CASE-4821",
+            case_id: activeCaseId,
             details: cmd,
           }),
         });
         const data = await res.json();
         if (res.ok && data.content) {
-          lastAuraDraft = data.content;
-          bodyEl.textContent = data.content;
+          currentDraft = data.content;
+          textEl.textContent = data.content;
           sendBtn.classList.remove("hidden");
         } else {
-          bodyEl.textContent = "Doc error: " + (data.detail || "Failed");
+          textEl.textContent = "Doc error: " + (data.detail || "Failed");
         }
-      } catch (err) {
-        bodyEl.textContent = "Could not reach /aura/api/aura/generate-doc.";
+      } catch (e) {
+        textEl.textContent = "Could not reach /aura/api/aura/generate-doc.";
       }
     }
 
     async function loadAuraHistory() {
-      const box = document.getElementById("auraDraftResult");
-      const bodyEl = document.getElementById("auraDraftBody");
-      const rcpEl = document.getElementById("auraReceiptPreview");
-      const sendBtn = document.getElementById("sendAuraToClientBtn");
+      const box = document.getElementById("auraDraftBox");
+      const textEl = document.getElementById("auraDraftText");
+      const rcpEl = document.getElementById("auraReceiptSlot");
+      const sendBtn = document.getElementById("sendAuraBtn");
 
       box.classList.remove("hidden");
       rcpEl.classList.add("hidden");
       sendBtn.classList.add("hidden");
-      bodyEl.textContent = "Loading customer history...";
+      document.getElementById("auraDraftTitle").textContent = "Unified Customer History";
+      textEl.textContent = "Loading history...";
 
       try {
         const res = await fetch("/aura/api/aura/customer-history");
         const data = await res.json();
         const events = data.events || [];
-        if (!events.length) {
-          bodyEl.textContent = "No customer history events recorded yet.";
-          return;
-        }
-        bodyEl.textContent = events.slice(0, 12).map(
-          (ev) => `[${ev.channel}] ${ev.summary} (${(ev.timestamp || "").slice(0, 16).replace("T", " ")})`
-        ).join("\n");
-      } catch (err) {
-        bodyEl.textContent = "Could not load customer history.";
+        textEl.textContent = events.length
+          ? events.slice(0, 12).map((ev) => `[${ev.channel}] ${ev.summary} (${(ev.timestamp || "").slice(0, 16).replace("T", " ")})`).join("\n")
+          : "No customer history events recorded yet.";
+      } catch (e) {
+        textEl.textContent = "Could not load customer history.";
       }
     }
 
+    async function sendAuraDraftToClient() {
+      if (!currentDraft) return;
+      chatMessages.push({
+        sender: "agent",
+        body: currentDraft,
+        created_at: new Date().toISOString(),
+      });
+      await persistPortalMessage("agent", currentDraft);
+      switchSegment("worker");
+    }
+
     if (isAgentMode) {
-      showView("agent");
+      document.getElementById("nav-aura").classList.remove("hidden");
+      isUnlocked = true;
+      switchSegment("aura");
     } else {
-      showView("login");
+      switchSegment("gate");
     }
     syncPortalState();
     setInterval(syncPortalState, 5000);
