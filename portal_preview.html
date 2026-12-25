@@ -12,63 +12,63 @@
     }
     .ambient-bg {
       background:
-        radial-gradient(circle at 15% 12%, rgba(16, 185, 129, 0.18), transparent 38%),
-        radial-gradient(circle at 85% 15%, rgba(20, 184, 166, 0.15), transparent 36%),
-        radial-gradient(circle at 50% 95%, rgba(6, 78, 59, 0.25), transparent 45%),
-        #04100e;
+        radial-gradient(circle at 15% 12%, rgba(56, 189, 248, 0.16), transparent 38%),
+        radial-gradient(circle at 85% 15%, rgba(59, 130, 246, 0.14), transparent 36%),
+        radial-gradient(circle at 50% 95%, rgba(99, 102, 241, 0.16), transparent 45%),
+        #050a18;
     }
     .glass {
-      background: rgba(6, 26, 23, 0.78);
+      background: rgba(15, 23, 42, 0.78);
       backdrop-filter: blur(22px);
       -webkit-backdrop-filter: blur(22px);
     }
     ::-webkit-scrollbar { width: 5px; height: 5px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: rgba(52, 211, 153, 0.25); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb { background: rgba(96, 165, 250, 0.25); border-radius: 9999px; }
   </style>
 </head>
-<body class="ambient-bg text-emerald-50 min-h-screen flex flex-col">
+<body class="ambient-bg text-slate-100 min-h-screen flex flex-col">
   <!-- Top Header -->
-  <header class="border-b border-emerald-500/20 glass px-4 sm:px-6 py-3.5 flex items-center justify-between sticky top-0 z-20">
+  <header class="border-b border-blue-400/20 glass px-4 sm:px-6 py-3.5 flex items-center justify-between sticky top-0 z-20">
     <div class="flex items-center gap-3 min-w-0">
-      <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-950/50 shrink-0">
+      <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center shadow-lg shadow-blue-950/50 shrink-0">
         <span class="text-sm font-bold text-white">R</span>
       </div>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold text-white truncate">Clients &amp; Customers Help</h1>
-        <p class="text-[11px] text-emerald-200/70 truncate">Representative Walker &bull; sec2.representativewalker@gmail.com</p>
+        <p class="text-[11px] text-slate-300/80 truncate">Representative Walker &bull; sec2.representativewalker@gmail.com</p>
       </div>
     </div>
-    <div class="flex items-center gap-1.5 bg-emerald-950/60 px-3 py-1.5 rounded-2xl border border-emerald-400/25 shrink-0">
-      <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-      <span id="headerStatusLabel" class="text-[11px] font-semibold text-emerald-300">Client Support</span>
+    <div class="flex items-center gap-1.5 bg-slate-900/70 px-3 py-1.5 rounded-2xl border border-blue-400/25 shrink-0">
+      <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
+      <span id="headerStatusLabel" class="text-[11px] font-semibold text-sky-300">Client Support</span>
     </div>
   </header>
 
   <main class="flex-1 w-full max-w-5xl mx-auto p-4 sm:p-6 flex flex-col">
     <!-- LOGIN VIEW -->
     <section id="loginView" class="flex-1 flex items-center justify-center py-8">
-      <div class="w-full max-w-md glass border border-emerald-400/20 rounded-[2rem] p-7 sm:p-8 shadow-2xl shadow-emerald-950/60 space-y-6">
+      <div class="w-full max-w-md glass border border-blue-400/20 rounded-[2rem] p-7 sm:p-8 shadow-2xl shadow-blue-950/60 space-y-6">
         <div class="text-center space-y-2">
-          <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-300">
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-300">
             <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
             </svg>
           </div>
           <h2 class="text-xl font-bold text-white">Client Help Portal</h2>
-          <p class="text-xs text-emerald-200/70">Enter your access code to connect with Representative Walker.</p>
+          <p class="text-xs text-slate-300/80">Enter your access code to connect with Representative Walker.</p>
         </div>
 
         <form onsubmit="handleAccessCode(event)" class="space-y-4">
           <input
             id="accessCodeInput"
             type="text"
-            placeholder="ENTER ACCESS CODE (E.G. HELP2027)"
-            class="w-full text-center uppercase tracking-widest rounded-2xl bg-emerald-950/70 border border-emerald-400/25 px-4 py-3.5 text-sm font-semibold text-white placeholder-emerald-300/40 focus:outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/20 transition"
+            placeholder="ENTER ACCESS CODE"
+            class="w-full text-center uppercase tracking-widest rounded-2xl bg-slate-950/75 border border-blue-400/25 px-4 py-3.5 text-sm font-semibold text-white placeholder-slate-400/60 focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition"
             required
           />
           <p id="loginError" class="text-xs text-rose-400 text-center hidden">Invalid access code. Please try again.</p>
-          <button type="submit" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-sm font-semibold text-white shadow-lg shadow-emerald-900/40 transition active:scale-[0.98]">
+          <button type="submit" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-semibold text-white shadow-lg shadow-blue-900/40 transition active:scale-[0.98]">
             Enter Support Chat
           </button>
         </form>
@@ -76,12 +76,12 @@
     </section>
 
     <!-- CLIENT CHAT VIEW -->
-    <section id="chatView" class="hidden flex-1 flex flex-col glass border border-emerald-400/20 rounded-[2rem] shadow-2xl overflow-hidden min-h-[70vh]">
-      <div class="px-5 py-4 border-b border-emerald-500/20 bg-emerald-950/40 flex flex-wrap items-center justify-between gap-3">
+    <section id="chatView" class="hidden flex-1 flex flex-col glass border border-blue-400/20 rounded-[2rem] shadow-2xl overflow-hidden min-h-[70vh]">
+      <div class="px-5 py-4 border-b border-blue-400/20 bg-slate-900/60 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div class="text-sm font-bold text-white">Representative Walker</div>
-          <div class="text-[11px] text-emerald-300 flex items-center gap-1.5">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          <div class="text-[11px] text-sky-300 flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse"></span>
             Online &bull; sec2.representativewalker@gmail.com
           </div>
         </div>
@@ -91,33 +91,33 @@
         </div>
       </div>
 
-      <div id="clientChatMessages" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 bg-emerald-950/20"></div>
+      <div id="clientChatMessages" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 bg-slate-950/30"></div>
 
       <!-- Attachment Preview Box -->
-      <div id="clientAttachmentBox" class="hidden px-4 py-2.5 border-t border-emerald-500/20 bg-emerald-950/70 flex items-center justify-between gap-3">
+      <div id="clientAttachmentBox" class="hidden px-4 py-2.5 border-t border-blue-400/20 bg-slate-900/80 flex items-center justify-between gap-3">
         <div id="clientAttachmentPreview" class="flex items-center gap-3 min-w-0"></div>
         <button type="button" onclick="clearAttachment('client')" class="px-3 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-semibold">Remove</button>
       </div>
 
       <!-- Restyled Client Composer with Photo, Camera & Microphone -->
-      <form onsubmit="sendClientMessage(event)" class="p-3 sm:p-4 border-t border-emerald-500/20 bg-emerald-950/50 flex items-center gap-2">
+      <form onsubmit="sendClientMessage(event)" class="p-3 sm:p-4 border-t border-blue-400/20 bg-slate-900/60 flex items-center gap-2">
         <input id="clientPhotoInput" type="file" accept="image/*" class="hidden" onchange="handleFilePick(event, 'client')" />
         <input id="clientCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleFilePick(event, 'client')" />
 
-        <button type="button" onclick="document.getElementById('clientPhotoInput').click()" title="Upload Photo" class="w-11 h-11 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/25 text-emerald-300 flex items-center justify-center shrink-0 transition active:scale-95">
+        <button type="button" onclick="document.getElementById('clientPhotoInput').click()" title="Upload Photo" class="w-11 h-11 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/25 text-sky-300 flex items-center justify-center shrink-0 transition active:scale-95">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
           </svg>
         </button>
 
-        <button type="button" onclick="document.getElementById('clientCameraInput').click()" title="Take Photo" class="w-11 h-11 rounded-2xl bg-teal-500/15 hover:bg-teal-500/25 border border-teal-400/25 text-teal-300 flex items-center justify-center shrink-0 transition active:scale-95">
+        <button type="button" onclick="document.getElementById('clientCameraInput').click()" title="Take Photo" class="w-11 h-11 rounded-2xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-400/25 text-blue-300 flex items-center justify-center shrink-0 transition active:scale-95">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
             <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
           </svg>
         </button>
 
-        <button id="clientMicBtn" type="button" onclick="toggleRecording('client')" title="Record Voice Note" class="w-11 h-11 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/25 text-amber-300 flex items-center justify-center shrink-0 transition active:scale-95">
+        <button id="clientMicBtn" type="button" onclick="toggleRecording('client')" title="Record Voice Note" class="w-11 h-11 rounded-2xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/25 text-indigo-300 flex items-center justify-center shrink-0 transition active:scale-95">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
           </svg>
@@ -127,9 +127,9 @@
           id="clientMessageInput"
           type="text"
           placeholder="Enter your customer ID code or message..."
-          class="flex-1 min-w-0 rounded-2xl bg-emerald-950/75 border border-emerald-400/25 px-4 py-3 text-sm text-white placeholder-emerald-200/40 focus:outline-none focus:border-emerald-400 transition"
+          class="flex-1 min-w-0 rounded-2xl bg-slate-950/75 border border-blue-400/25 px-4 py-3 text-sm text-white placeholder-slate-400/60 focus:outline-none focus:border-sky-400 transition"
         />
-        <button type="submit" class="px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-sm font-semibold text-white shadow-lg shrink-0 transition active:scale-95">
+        <button type="submit" class="px-5 py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-semibold text-white shadow-lg shrink-0 transition active:scale-95">
           Send
         </button>
       </form>
@@ -138,60 +138,60 @@
     <!-- AGENT DASHBOARD VIEW (Only visible at /portal?mode=agent) -->
     <section id="agentView" class="hidden flex-1 grid grid-cols-1 md:grid-cols-3 gap-5">
       <div class="space-y-4">
-        <div class="glass border border-emerald-400/20 rounded-[1.5rem] p-5 space-y-3">
+        <div class="glass border border-blue-400/20 rounded-[1.5rem] p-5 space-y-3">
           <div class="text-xs font-bold uppercase tracking-wider text-amber-300">Pending Withdrawal Amount</div>
           <div class="flex gap-2">
-            <input id="agentAmountInput" type="text" value="$0.00" class="flex-1 min-w-0 rounded-xl bg-emerald-950/70 border border-emerald-400/25 px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400" />
+            <input id="agentAmountInput" type="text" value="$0.00" class="flex-1 min-w-0 rounded-xl bg-slate-950/70 border border-blue-400/25 px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400" />
             <button type="button" onclick="updatePendingAmount()" class="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-xs font-semibold text-amber-200 transition">Update</button>
           </div>
-          <p id="amountSavedMsg" class="text-[11px] text-emerald-400 hidden">Updated!</p>
+          <p id="amountSavedMsg" class="text-[11px] text-sky-400 hidden">Updated!</p>
         </div>
 
-        <div class="glass border border-emerald-400/20 rounded-[1.5rem] p-5 space-y-3">
-          <div class="text-xs font-bold uppercase tracking-wider text-emerald-300">Shared Access Code</div>
-          <div class="flex items-center justify-between gap-2 bg-emerald-950/70 border border-emerald-400/25 rounded-xl px-3.5 py-2.5">
+        <div class="glass border border-blue-400/20 rounded-[1.5rem] p-5 space-y-3">
+          <div class="text-xs font-bold uppercase tracking-wider text-sky-300">Shared Access Code</div>
+          <div class="flex items-center justify-between gap-2 bg-slate-950/70 border border-blue-400/25 rounded-xl px-3.5 py-2.5">
             <span id="sharedCodeDisplay" class="text-sm font-bold tracking-widest text-white">HELP2027</span>
-            <button type="button" onclick="copyAccessCode()" class="text-xs px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-semibold transition">Copy</button>
+            <button type="button" onclick="copyAccessCode()" class="text-xs px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 font-semibold transition">Copy</button>
           </div>
-          <p id="copyCodeStatus" class="text-[11px] text-emerald-400 hidden">Copied!</p>
+          <p id="copyCodeStatus" class="text-[11px] text-sky-400 hidden">Copied!</p>
         </div>
       </div>
 
-      <div class="md:col-span-2 glass border border-emerald-400/20 rounded-[2rem] shadow-2xl flex flex-col overflow-hidden min-h-[65vh]">
-        <div class="px-5 py-4 border-b border-emerald-500/20 bg-emerald-950/40 flex items-center justify-between">
+      <div class="md:col-span-2 glass border border-blue-400/20 rounded-[2rem] shadow-2xl flex flex-col overflow-hidden min-h-[65vh]">
+        <div class="px-5 py-4 border-b border-blue-400/20 bg-slate-900/60 flex items-center justify-between">
           <div>
             <div class="text-sm font-bold text-white">Agent Dashboard</div>
-            <div class="text-[11px] text-emerald-200/70">Replying as Representative Walker</div>
+            <div class="text-[11px] text-slate-300/80">Replying as Representative Walker</div>
           </div>
         </div>
 
-        <div id="agentChatMessages" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 bg-emerald-950/20"></div>
+        <div id="agentChatMessages" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 bg-slate-950/30"></div>
 
         <!-- Agent Attachment Preview Box -->
-        <div id="agentAttachmentBox" class="hidden px-4 py-2.5 border-t border-emerald-500/20 bg-emerald-950/70 flex items-center justify-between gap-3">
+        <div id="agentAttachmentBox" class="hidden px-4 py-2.5 border-t border-blue-400/20 bg-slate-900/80 flex items-center justify-between gap-3">
           <div id="agentAttachmentPreview" class="flex items-center gap-3 min-w-0"></div>
           <button type="button" onclick="clearAttachment('agent')" class="px-3 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-semibold">Remove</button>
         </div>
 
         <!-- Restyled Agent Composer with Photo, Camera & Microphone -->
-        <form onsubmit="sendAgentMessage(event)" class="p-3 sm:p-4 border-t border-emerald-500/20 bg-emerald-950/50 flex items-center gap-2">
+        <form onsubmit="sendAgentMessage(event)" class="p-3 sm:p-4 border-t border-blue-400/20 bg-slate-900/60 flex items-center gap-2">
           <input id="agentPhotoInput" type="file" accept="image/*" class="hidden" onchange="handleFilePick(event, 'agent')" />
           <input id="agentCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleFilePick(event, 'agent')" />
 
-          <button type="button" onclick="document.getElementById('agentPhotoInput').click()" title="Upload Photo" class="w-11 h-11 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/25 text-emerald-300 flex items-center justify-center shrink-0 transition active:scale-95">
+          <button type="button" onclick="document.getElementById('agentPhotoInput').click()" title="Upload Photo" class="w-11 h-11 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/25 text-sky-300 flex items-center justify-center shrink-0 transition active:scale-95">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
             </svg>
           </button>
 
-          <button type="button" onclick="document.getElementById('agentCameraInput').click()" title="Take Photo" class="w-11 h-11 rounded-2xl bg-teal-500/15 hover:bg-teal-500/25 border border-teal-400/25 text-teal-300 flex items-center justify-center shrink-0 transition active:scale-95">
+          <button type="button" onclick="document.getElementById('agentCameraInput').click()" title="Take Photo" class="w-11 h-11 rounded-2xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-400/25 text-blue-300 flex items-center justify-center shrink-0 transition active:scale-95">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
               <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
             </svg>
           </button>
 
-          <button id="agentMicBtn" type="button" onclick="toggleRecording('agent')" title="Record Voice Note" class="w-11 h-11 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/25 text-amber-300 flex items-center justify-center shrink-0 transition active:scale-95">
+          <button id="agentMicBtn" type="button" onclick="toggleRecording('agent')" title="Record Voice Note" class="w-11 h-11 rounded-2xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/25 text-indigo-300 flex items-center justify-center shrink-0 transition active:scale-95">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
             </svg>
@@ -201,9 +201,9 @@
             id="agentMessageInput"
             type="text"
             placeholder="Reply as Representative Walker..."
-            class="flex-1 min-w-0 rounded-2xl bg-emerald-950/75 border border-emerald-400/25 px-4 py-3 text-sm text-white placeholder-emerald-200/40 focus:outline-none focus:border-emerald-400 transition"
+            class="flex-1 min-w-0 rounded-2xl bg-slate-950/75 border border-blue-400/25 px-4 py-3 text-sm text-white placeholder-slate-400/60 focus:outline-none focus:border-sky-400 transition"
           />
-          <button type="submit" class="px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-sm font-semibold text-white shadow-lg shrink-0 transition active:scale-95">
+          <button type="submit" class="px-5 py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-semibold text-white shadow-lg shrink-0 transition active:scale-95">
             Send
           </button>
         </form>
@@ -256,8 +256,8 @@
         const isClient = m.sender === "client";
         const align = isClient ? "justify-end" : "justify-start";
         const bubble = isClient
-          ? "bg-gradient-to-br from-emerald-500 to-teal-600 text-white rounded-3xl rounded-br-md"
-          : "bg-emerald-950/90 border border-emerald-400/20 text-emerald-50 rounded-3xl rounded-bl-md";
+          ? "bg-gradient-to-br from-sky-500 to-blue-600 text-white rounded-3xl rounded-br-md"
+          : "bg-slate-800/90 border border-blue-400/20 text-slate-100 rounded-3xl rounded-bl-md";
         const media = m.image ? `<img src="${m.image}" class="max-w-xs rounded-2xl mb-2 border border-white/10" alt="Attachment" />` : "";
         const audio = m.audio ? `<audio controls src="${m.audio}" class="max-w-full mb-2"></audio>` : "";
         const time = new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -268,8 +268,8 @@
         const isAgent = m.sender === "agent";
         const align = isAgent ? "justify-end" : "justify-start";
         const bubble = isAgent
-          ? "bg-gradient-to-br from-emerald-500 to-teal-600 text-white rounded-3xl rounded-br-md"
-          : "bg-emerald-950/90 border border-emerald-400/20 text-emerald-50 rounded-3xl rounded-bl-md";
+          ? "bg-gradient-to-br from-sky-500 to-blue-600 text-white rounded-3xl rounded-br-md"
+          : "bg-slate-800/90 border border-blue-400/20 text-slate-100 rounded-3xl rounded-bl-md";
         const media = m.image ? `<img src="${m.image}" class="max-w-xs rounded-2xl mb-2 border border-white/10" alt="Attachment" />` : "";
         const audio = m.audio ? `<audio controls src="${m.audio}" class="max-w-full mb-2"></audio>` : "";
         const time = new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -290,8 +290,8 @@
         attachments[role] = { type: "image", dataUrl: reader.result, name: file.name };
         document.getElementById(role + "AttachmentBox").classList.remove("hidden");
         document.getElementById(role + "AttachmentPreview").innerHTML =
-          `<img src="${reader.result}" class="w-11 h-11 rounded-xl object-cover border border-emerald-400/30" />` +
-          `<span class="text-xs text-emerald-100 truncate">${escapeHtml(file.name)}</span>`;
+          `<img src="${reader.result}" class="w-11 h-11 rounded-xl object-cover border border-sky-400/30" />` +
+          `<span class="text-xs text-slate-100 truncate">${escapeHtml(file.name)}</span>`;
       };
       reader.readAsDataURL(file);
     }
