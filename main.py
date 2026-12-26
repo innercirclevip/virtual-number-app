@@ -694,6 +694,56 @@ async def serve_app():
 
   </main>
 
+  <!-- Live Call / Ringing Screen Overlay -->
+  <div id="callScreenOverlay" class="hidden fixed inset-0 z-50 ambient-bg flex flex-col items-center justify-between py-14 px-6">
+    <div class="text-center space-y-2 mt-6">
+      <div id="callStateBadge" class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-bold uppercase tracking-widest">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+        <span id="callStatusText">Ringing...</span>
+      </div>
+      <h2 id="callScreenNumber" class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight pt-2">+1...</h2>
+      <p id="callTimerText" class="text-sm text-slate-400 font-mono">00:00</p>
+    </div>
+
+    <div class="relative flex items-center justify-center">
+      <span id="callPulseRing" class="absolute w-36 h-36 rounded-full bg-sky-500/20 animate-ping"></span>
+      <div class="relative w-28 h-28 rounded-full bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-2xl shadow-sky-900/50 border border-white/20">
+        <svg class="w-12 h-12 text-white" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
+        </svg>
+      </div>
+    </div>
+
+    <div class="w-full max-w-xs flex items-center justify-around gap-4 mb-4">
+      <button id="muteCallBtn" onclick="toggleCallMute()" class="flex flex-col items-center gap-1.5 text-xs text-slate-300">
+        <span class="w-14 h-14 rounded-full bg-slate-800/90 border border-white/15 flex items-center justify-center text-white">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+          </svg>
+        </span>
+        <span id="muteLabel">Mute</span>
+      </button>
+
+      <button onclick="endActiveCall()" class="flex flex-col items-center gap-1.5 text-xs text-rose-300">
+        <span class="w-16 h-16 rounded-full bg-rose-600 hover:bg-rose-500 flex items-center justify-center text-white shadow-xl shadow-rose-900/40">
+          <svg class="w-7 h-7 rotate-[135deg]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
+          </svg>
+        </span>
+        <span>End Call</span>
+      </button>
+
+      <button id="speakerCallBtn" onclick="toggleCallSpeaker()" class="flex flex-col items-center gap-1.5 text-xs text-slate-300">
+        <span class="w-14 h-14 rounded-full bg-slate-800/90 border border-white/15 flex items-center justify-center text-white">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z" />
+          </svg>
+        </span>
+        <span id="speakerLabel">Speaker</span>
+      </button>
+    </div>
+  </div>
+
   <script>
     let authToken = localStorage.getItem("vn_token") || "";
     let allMessages = [];
@@ -872,14 +922,90 @@ async def serve_app():
       document.getElementById("dialNumber").value += ch;
     }
 
+    let ringInterval = null;
+    let callTimerInterval = null;
+    let callConnectTimeout = null;
+    let callSeconds = 0;
+    let isMuted = false;
+    let isSpeaker = false;
+    let ringAudioCtx = null;
+
+    function playRingTonePulse() {
+      try {
+        if (!ringAudioCtx) {
+          ringAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        const now = ringAudioCtx.currentTime;
+        const osc1 = ringAudioCtx.createOscillator();
+        const osc2 = ringAudioCtx.createOscillator();
+        const gain = ringAudioCtx.createGain();
+        osc1.frequency.value = 440;
+        osc2.frequency.value = 480;
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+        osc1.connect(gain);
+        osc2.connect(gain);
+        gain.connect(ringAudioCtx.destination);
+        osc1.start(now);
+        osc2.start(now);
+        osc1.stop(now + 1.2);
+        osc2.stop(now + 1.2);
+      } catch (e) {}
+    }
+
+    function startRingingUI(num) {
+      callSeconds = 0;
+      isMuted = false;
+      document.getElementById("callScreenNumber").textContent = num;
+      document.getElementById("callStatusText").textContent = "Ringing...";
+      document.getElementById("callTimerText").textContent = "00:00";
+      document.getElementById("callPulseRing").classList.remove("hidden");
+      document.getElementById("callScreenOverlay").classList.remove("hidden");
+      document.getElementById("muteLabel").textContent = "Mute";
+
+      playRingTonePulse();
+      ringInterval = setInterval(playRingTonePulse, 3000);
+
+      callConnectTimeout = setTimeout(() => {
+        if (ringInterval) { clearInterval(ringInterval); ringInterval = null; }
+        document.getElementById("callStatusText").textContent = "Connected";
+        callTimerInterval = setInterval(() => {
+          callSeconds += 1;
+          const m = String(Math.floor(callSeconds / 60)).padStart(2, "0");
+          const s = String(callSeconds % 60).padStart(2, "0");
+          document.getElementById("callTimerText").textContent = `${m}:${s}`;
+        }, 1000);
+      }, 4500);
+    }
+
+    function toggleCallMute() {
+      isMuted = !isMuted;
+      document.getElementById("muteLabel").textContent = isMuted ? "Muted" : "Mute";
+    }
+
+    function toggleCallSpeaker() {
+      isSpeaker = !isSpeaker;
+      document.getElementById("speakerLabel").textContent = isSpeaker ? "Speaker On" : "Speaker";
+    }
+
+    function endActiveCall() {
+      if (ringInterval) { clearInterval(ringInterval); ringInterval = null; }
+      if (callTimerInterval) { clearInterval(callTimerInterval); callTimerInterval = null; }
+      if (callConnectTimeout) { clearTimeout(callConnectTimeout); callConnectTimeout = null; }
+      document.getElementById("callScreenOverlay").classList.add("hidden");
+    }
+
     async function placeCall() {
       const to = document.getElementById("dialNumber").value.trim();
       if (!to) return;
-      await fetch("/api/calls/outbound", {
-        method: "POST",
-        headers: headers(),
-        body: JSON.stringify({ to }),
-      });
+      startRingingUI(to);
+      try {
+        await fetch("/api/calls/outbound", {
+          method: "POST",
+          headers: headers(),
+          body: JSON.stringify({ to }),
+        });
+      } catch (e) {}
       await loadCalls();
     }
 
