@@ -968,10 +968,46 @@ async def serve_app():
         console.warn("[WebRTC] Init failed:", err);
       }
     }
-      document.getElementById("pinError").classList.add("hidden");
-      pollAllAlerts();
-      loadSettings();
-      initWebRTC();
+
+    function headers() {
+      return {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${authToken}`,
+      };
+    }
+
+    async function unlockApp(e) {
+      e.preventDefault();
+      const pin = document.getElementById("pinInput").value.trim();
+      const errEl = document.getElementById("pinError");
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin }),
+        });
+        if (!res.ok) {
+          errEl.classList.remove("hidden");
+          return;
+        }
+        const data = await res.json();
+        authToken = data.token;
+        localStorage.setItem("vn_token", authToken);
+        errEl.classList.add("hidden");
+        document.getElementById("lockScreen").classList.add("hidden");
+        pollAllAlerts();
+        loadSettings();
+        initWebRTC();
+      } catch (err) {
+        errEl.classList.remove("hidden");
+      }
+    }
+
+    function lockApp() {
+      authToken = "";
+      localStorage.removeItem("vn_token");
+      document.getElementById("pinInput").value = "";
+      document.getElementById("lockScreen").classList.remove("hidden");
     }
 
     let ringInterval = null;
