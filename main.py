@@ -34,7 +34,7 @@ TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")
 SKIP_SIGNATURE_CHECK = os.getenv("SKIP_SIGNATURE_CHECK", "false").lower() == "true"
 # Optional: set PUBLIC_BASE_URL (e.g. https://abc123.ngrok-free.app) so signature
 # validation matches the exact public URL behind ngrok/Cloudflare Tunnel.
-PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
+PUBLIC_BASE_URL = os.getenv("https://wggiwkheqdcfzporhxxp.supabase.co", "").rstrip("/")
 TELNYX_API_KEY = os.getenv("TELNYX_API_KEY", "").strip()
 TELNYX_FROM_NUMBER = os.getenv("TELNYX_FROM_NUMBER", "+12024577154").strip()
 

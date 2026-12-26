@@ -479,6 +479,29 @@ STRICT RULES (OBEY WITHOUT QUESTION):
                         )
             elif req.model == "openrouter" and ("404" in err_str or "429" in err_str):
                 r = client.chat.completions.create(model="openrouter/free", messages=messages, temperature=0.6)
+            elif req.model == "gemini":
+                gemini_fallbacks = ["gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-1.5-pro"]
+                last_err = api_err
+                r = None
+                for fb_model in gemini_fallbacks:
+                    if fb_model == model_name:
+                        continue
+                    try:
+                        r = client.chat.completions.create(model=fb_model, messages=messages, temperature=0.6)
+                        break
+                    except Exception as e_fb:
+                        last_err = e_fb
+                if r is None:
+                    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+                    or_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+                    if groq_key:
+                        fb_client = OpenAI(base_url="https://api.groq.com/openai/v1", api_key=groq_key)
+                        r = fb_client.chat.completions.create(model="llama-3.3-70b-versatile", messages=messages, temperature=0.6)
+                    elif or_key:
+                        fb_client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=or_key)
+                        r = fb_client.chat.completions.create(model="openrouter/free", messages=messages, temperature=0.6)
+                    else:
+                        raise last_err
             elif req.model == "groq" and ("404" in err_str or "does not exist" in err_str.lower() or "do not have access" in err_str.lower()):
                 live_models = [
                     m.id for m in client.models.list().data
