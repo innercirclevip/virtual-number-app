@@ -563,6 +563,7 @@ async def serve_app():
   <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/4233/4233830.png" />
   <title>Virtual Number</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/@telnyx/webrtc@2/lib/bundle.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
     html, body {
@@ -856,6 +857,7 @@ async def serve_app():
 
   <!-- Live Outbound/Active Call Screen Overlay -->
   <div id="callScreenOverlay" class="hidden fixed inset-0 z-50 ambient-bg flex flex-col items-center justify-between py-14 px-6 safe-top safe-bottom">
+    <audio id="remoteAudio" autoplay playsinline></audio>
     <div class="text-center space-y-2 mt-6">
       <div id="callStateBadge" class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-bold uppercase tracking-widest">
         <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
@@ -921,213 +923,55 @@ async def serve_app():
     let activeCallSid = "";
     let incomingCallSid = "";
     let callStatusPollInterval = null;
+    let telnyxClient = null;
+    let webrtcCall = null;
+    let webrtcReady = false;
 
-    function selectVoicePreset(name, semitones) {
-      activeVoicePreset = name;
-      activePitchSemitones = semitones;
-      localStorage.setItem("vn_voice_preset", name);
-      localStorage.setItem("vn_voice_pitch", String(semitones));
-      document.getElementById("pitchSlider").value = String(semitones);
-      document.getElementById("pitchValueLabel").textContent = `${semitones > 0 ? "+" : ""}${semitones} semitones`;
-      document.getElementById("activePresetLabel").textContent = name;
-      const badge = document.getElementById("callVoiceBadge");
-      if (badge) badge.textContent = `Voice Effect: ${name} (${semitones > 0 ? "+" : ""}${semitones} st)`;
-      document.querySelectorAll(".voice-preset-btn").forEach((btn) => {
-        const isActive = btn.getAttribute("data-preset") === name;
-        btn.className = isActive
-          ? "voice-preset-btn px-3 py-2 rounded-xl bg-sky-500 text-white text-xs font-semibold transition"
-          : "voice-preset-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition";
-      });
-    }
+    async function initWebRTC() {
+      if (!authToken || telnyxClient) return;
+      try {
+        const res = await fetch("/api/telnyx/webrtc-token", { headers: headers() });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data.enabled || !data.token || typeof TelnyxWebRTC === "undefined") return;
 
-    function updatePitchSlider(val) {
-      const semitones = Number(val);
-      activePitchSemitones = semitones;
-      activeVoicePreset = "Custom";
-      localStorage.setItem("vn_voice_preset", "Custom");
-      localStorage.setItem("vn_voice_pitch", String(semitones));
-      document.getElementById("pitchValueLabel").textContent = `${semitones > 0 ? "+" : ""}${semitones} semitones`;
-      document.getElementById("activePresetLabel").textContent = `Custom (${semitones > 0 ? "+" : ""}${semitones} st)`;
-      const badge = document.getElementById("callVoiceBadge");
-      if (badge) badge.textContent = `Voice Effect: Custom (${semitones > 0 ? "+" : ""}${semitones} st)`;
-    }
+        telnyxClient = new TelnyxWebRTC.TelnyxRTC({ login_token: data.token });
+        telnyxClient.remoteElement = "remoteAudio";
 
-    function headers() {
-      return { "Content-Type": "application/json", "Authorization": "Bearer " + authToken };
-    }
+        telnyxClient.on("telnyx.ready", () => {
+          webrtcReady = true;
+          console.log("[WebRTC] Connected and ready for two-way laptop audio.");
+        });
 
-    function escapeHtml(s) {
-      return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    }
+        telnyxClient.on("telnyx.notification", (notification) => {
+          if (notification.type !== "callUpdate") return;
+          const call = notification.call;
+          if (!call) return;
 
-    async function unlockApp(e) {
-      e.preventDefault();
-      const pin = document.getElementById("pinInput").value.trim();
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin }),
-      });
-      if (!res.ok) {
-        document.getElementById("pinError").classList.remove("hidden");
-        return;
+          if (call.state === "ringing" && call.direction === "inbound") {
+            webrtcCall = call;
+            showIncomingCallModal(call.options.remoteCallerNumber || "Incoming Call", call.id || "");
+          } else if (call.state === "ringing" && call.direction === "outbound") {
+            document.getElementById("callStatusText").textContent = "Ringing...";
+          } else if (call.state === "active") {
+            webrtcCall = call;
+            document.getElementById("callAudioHint").textContent = "Two-way laptop audio connected (WebRTC).";
+            startConnectedTimer();
+          } else if (call.state === "hangup" || call.state === "destroy") {
+            webrtcCall = null;
+            endActiveCall(true);
+          }
+        });
+
+        telnyxClient.connect();
+      } catch (err) {
+        console.warn("[WebRTC] Init failed:", err);
       }
-      const data = await res.json();
-      authToken = data.token;
-      localStorage.setItem("vn_token", authToken);
-      document.getElementById("lockScreen").classList.add("hidden");
+    }
       document.getElementById("pinError").classList.add("hidden");
       pollAllAlerts();
       loadSettings();
-    }
-
-    function lockApp() {
-      authToken = "";
-      localStorage.removeItem("vn_token");
-      document.getElementById("lockScreen").classList.remove("hidden");
-    }
-
-    function switchTab(tab) {
-      ["inbox", "dialpad", "settings"].forEach((t) => {
-        document.getElementById("tab" + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle("hidden", t !== tab);
-        const btn = document.getElementById("tab" + t.charAt(0).toUpperCase() + t.slice(1) + "Btn");
-        btn.className = t === tab
-          ? "px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-[11px] sm:text-xs font-semibold shadow-sm transition whitespace-nowrap"
-          : "px-2.5 sm:px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-[11px] sm:text-xs font-medium transition whitespace-nowrap";
-      });
-      document.getElementById("notifPanel").classList.add("hidden");
-    }
-
-    function toggleNotifPanel() {
-      document.getElementById("notifPanel").classList.toggle("hidden");
-      document.getElementById("notifBadge").classList.add("hidden");
-    }
-
-    function clearNotifs() {
-      notifications = [];
-      renderNotifList();
-    }
-
-    function pushNotification(title, body, type) {
-      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      notifications.unshift({ title, body, type, time });
-      const badge = document.getElementById("notifBadge");
-      badge.textContent = String(Math.min(notifications.length, 99));
-      badge.classList.remove("hidden");
-      renderNotifList();
-    }
-
-    function renderNotifList() {
-      const el = document.getElementById("notifList");
-      if (!notifications.length) {
-        el.innerHTML = `<div class="py-6 px-3 text-center text-slate-400">No new notifications yet.</div>`;
-        return;
-      }
-      el.innerHTML = notifications.slice(0, 20).map((n) => {
-        const badgeColor = n.type === "call"
-          ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/25"
-          : n.type === "portal"
-          ? "bg-indigo-500/20 text-indigo-300 border-indigo-400/25"
-          : "bg-sky-500/20 text-sky-300 border-sky-400/25";
-        const label = n.type === "call" ? "CALL" : n.type === "portal" ? "PORTAL" : "SMS";
-        return `
-          <div class="p-3 rounded-2xl hover:bg-white/5 transition space-y-1">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="px-1.5 py-0.5 rounded-md border text-[9px] font-bold shrink-0 ${badgeColor}">${label}</span>
-                <span class="font-semibold text-white truncate">${escapeHtml(n.title)}</span>
-              </div>
-              <span class="text-[10px] text-slate-400 shrink-0">${n.time}</span>
-            </div>
-            <div class="text-[11px] text-slate-300 truncate pl-1">${escapeHtml(n.body)}</div>
-          </div>`;
-      }).join("");
-    }
-
-    async function loadMessages() {
-      if (!authToken) return;
-      const res = await fetch("/api/messages", { headers: headers() });
-      if (res.status === 401) { lockApp(); return; }
-      const data = await res.json();
-      allMessages = data.messages || [];
-      renderThreads();
-      renderMessages();
-    }
-
-    function renderThreads() {
-      const map = new Map();
-      allMessages.forEach((m) => {
-        const peer = m.direction === "inbound" ? m.from_number : m.to_number;
-        if (!map.has(peer)) map.set(peer, m);
-      });
-      const el = document.getElementById("threadList");
-      if (!map.size) {
-        el.innerHTML = `<div class="p-3 text-xs text-slate-500 text-center">No conversations yet.</div>`;
-        return;
-      }
-      el.innerHTML = Array.from(map.entries()).map(([peer, m]) => `
-        <button onclick="selectThread('${escapeHtml(peer)}')" class="w-full text-left p-3 hover:bg-white/5 ${peer === activeThread ? 'bg-sky-500/15' : ''}">
-          <div class="text-xs font-bold text-white truncate">${escapeHtml(peer)}</div>
-          <div class="text-[11px] text-slate-400 truncate">${escapeHtml(m.body)}</div>
-        </button>
-      `).join("");
-    }
-
-    function selectThread(peer) {
-      activeThread = peer;
-      document.getElementById("activeThreadTitle").textContent = peer;
-      document.getElementById("smsToInput").value = peer;
-      renderThreads();
-      renderMessages();
-    }
-
-    function startNewThread() {
-      activeThread = "";
-      document.getElementById("activeThreadTitle").textContent = "New Message";
-      document.getElementById("smsToInput").focus();
-      renderMessages();
-    }
-
-    function renderMessages() {
-      const el = document.getElementById("msgList");
-      const filtered = activeThread
-        ? allMessages.filter((m) => m.from_number === activeThread || m.to_number === activeThread).slice().reverse()
-        : [];
-      if (!filtered.length) {
-        el.innerHTML = `<div class="text-center text-xs text-slate-500 mt-8">No conversation selected. Click + New or send a message below.</div>`;
-        return;
-      }
-      el.innerHTML = filtered.map((m) => {
-        const isOut = m.direction === "outbound";
-        return `<div class="flex ${isOut ? 'justify-end' : 'justify-start'}">
-          <div class="max-w-[82%] px-3.5 py-2 rounded-2xl text-sm ${isOut ? 'bg-gradient-to-r from-sky-500 to-indigo-600 text-white' : 'bg-slate-800 text-slate-100'}">
-            <div>${escapeHtml(m.body)}</div>
-            <div class="text-[10px] opacity-70 mt-0.5 text-right">${new Date(m.received_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
-          </div>
-        </div>`;
-      }).join("");
-      el.scrollTop = el.scrollHeight;
-    }
-
-    async function sendSms(e) {
-      e.preventDefault();
-      const to = document.getElementById("smsToInput").value.trim();
-      const body = document.getElementById("smsBodyInput").value.trim();
-      if (!to || !body) return;
-      const res = await fetch("/api/messages/send", {
-        method: "POST",
-        headers: headers(),
-        body: JSON.stringify({ to, body }),
-      });
-      if (res.ok) {
-        document.getElementById("smsBodyInput").value = "";
-        activeThread = to;
-        await loadMessages();
-      }
-    }
-
-    function dialPress(ch) {
-      document.getElementById("dialNumber").value += ch;
+      initWebRTC();
     }
 
     let ringInterval = null;
@@ -1227,6 +1071,13 @@ async def serve_app():
       stopRingTone();
       document.getElementById("incomingCallModal").classList.add("hidden");
       const num = document.getElementById("incomingCallerNumber").textContent;
+      if (webrtcCall && typeof webrtcCall.answer === "function") {
+        webrtcCall.answer();
+        startRingingUI(num, incomingCallSid, true);
+        document.getElementById("callAudioHint").textContent = "Two-way laptop audio connected (WebRTC).";
+        startConnectedTimer();
+        return;
+      }
       if (incomingCallSid) {
         try {
           await fetch("/api/calls/answer", {
@@ -1243,6 +1094,10 @@ async def serve_app():
     async function declineIncomingCall() {
       stopRingTone();
       document.getElementById("incomingCallModal").classList.add("hidden");
+      if (webrtcCall && typeof webrtcCall.hangup === "function") {
+        webrtcCall.hangup();
+        webrtcCall = null;
+      }
       if (incomingCallSid) {
         try {
           await fetch("/api/calls/hangup", {
@@ -1257,6 +1112,10 @@ async def serve_app():
 
     function toggleCallMute() {
       isMuted = !isMuted;
+      if (webrtcCall) {
+        if (isMuted && typeof webrtcCall.muteAudio === "function") webrtcCall.muteAudio();
+        else if (!isMuted && typeof webrtcCall.unmuteAudio === "function") webrtcCall.unmuteAudio();
+      }
       document.getElementById("muteLabel").textContent = isMuted ? "Muted" : "Mute";
     }
 
@@ -1269,6 +1128,10 @@ async def serve_app():
       stopRingTone();
       if (callTimerInterval) { clearInterval(callTimerInterval); callTimerInterval = null; }
       if (callStatusPollInterval) { clearInterval(callStatusPollInterval); callStatusPollInterval = null; }
+      if (webrtcCall && !skipApi) {
+        try { webrtcCall.hangup(); } catch (e) {}
+        webrtcCall = null;
+      }
       if (!skipApi && activeCallSid) {
         try {
           await fetch("/api/calls/hangup", {
@@ -1285,6 +1148,19 @@ async def serve_app():
     async function placeCall() {
       const to = document.getElementById("dialNumber").value.trim();
       if (!to) return;
+      if (telnyxClient && webrtcReady) {
+        try {
+          webrtcCall = telnyxClient.newCall({
+            destinationNumber: to,
+            callerNumber: "+12024577154",
+          });
+          startRingingUI(to, "", true);
+          document.getElementById("callAudioHint").textContent = "Calling directly via laptop mic & speakers (WebRTC)...";
+          return;
+        } catch (err) {
+          console.warn("[WebRTC] Outbound fallback to API:", err);
+        }
+      }
       try {
         const res = await fetch("/api/calls/outbound", {
           method: "POST",
@@ -1420,6 +1296,7 @@ async def serve_app():
       document.getElementById("lockScreen").classList.add("hidden");
       pollAllAlerts();
       loadSettings();
+      initWebRTC();
     }
     setInterval(pollAllAlerts, 4000);
   </script>
