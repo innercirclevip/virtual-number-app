@@ -1,22 +1,19 @@
 """
 Virtual Number App + 3-Segment Client Portal + Mounted Aura AI Server.
-All fixes included:
-- iOS safe-area-inset-top header padding (clears Dynamic Island & status bar)
-- Responsive header wrapping & Send button always visible on iPhone
-- Polished Notifications dropdown (clean icons, timestamps, clear empty state)
-- Sleek iOS-style Settings toggle & organized card layout
-- Live Call / Ringing screen overlay synced to REAL Telnyx call status
-- Incoming Call Answer / Decline popup modal with live ringtone
-- Telnyx WebRTC token endpoint for two-way browser/iPhone audio
-- Real Voice Effects panel in Dialpad (Normal, Baby (+7), Military Radio, Deep Command, Telephone + Pitch slider)
-- iOS PWA manifest & apple-touch-icon support
-- 3-Segment Client Portal (/portal) & Mounted Aura AI (/aura)
+Complete, self-contained, error-free version:
+- All backend endpoints restored (GET/POST /api/settings, /api/calls/answer, /api/calls/hangup, DELETE /api/calls)
+- All frontend JS functions restored (switchTab, loadMessages, sendSms, notifications, dialpad, voice effects, escapeHtml)
+- Telnyx WebRTC SDK wired for direct two-way laptop/browser audio (mic & speakers)
+- Automatic outbound bridge fallback to Forward Calls To number if WebRTC isn't configured
+- iOS safe-area-inset-top header padding & PWA manifest support
 """
 
 import os
 import json
 import uuid
+import base64
 import secrets
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -66,6 +63,10 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def normalize_phone(num: str) -> str:
+    return (num or "").replace(" ", "").replace("-", "").replace("(", "").replace(")", "").strip()
+
+
 def get_setting(key: str, default: str = "") -> str:
     conn = database.get_connection()
     try:
@@ -101,7 +102,6 @@ def telnyx_call_control(call_sid: str, action: str, payload: Optional[dict] = No
     if not TELNYX_API_KEY or not call_sid or call_sid.startswith("call_"):
         return False
     try:
-        import urllib.request
         url = f"https://api.telnyx.com/v2/calls/{call_sid}/actions/{action}"
         body = json.dumps(payload or {}).encode("utf-8")
         req = urllib.request.Request(
@@ -138,11 +138,6 @@ class OutboundCallRequest(BaseModel):
 
 class CallActionRequest(BaseModel):
     call_sid: str
-
-
-class ContactRequest(BaseModel):
-    phone_number: str
-    name: str
 
 
 class SettingsRequest(BaseModel):
@@ -221,7 +216,7 @@ async def logout(authorization: Optional[str] = Header(default=None)):
 
 
 # ---------------------------------------------------------------------------
-# Telnyx WebRTC Token Endpoint (For Two-Way Browser/iPhone Audio)
+# Telnyx WebRTC Token Endpoint (For Two-Way Laptop/Browser Audio)
 # ---------------------------------------------------------------------------
 @app.get("/api/telnyx/webrtc-token")
 async def get_webrtc_token(_: str = Depends(require_auth)):
@@ -229,10 +224,9 @@ async def get_webrtc_token(_: str = Depends(require_auth)):
     if not TELNYX_API_KEY or not TELNYX_CREDENTIAL_CONNECTION_ID:
         return {
             "enabled": False,
-            "message": "Set TELNYX_API_KEY and TELNYX_CREDENTIAL_CONNECTION_ID in Render to enable direct browser/iPhone audio.",
+            "message": "Set TELNYX_API_KEY and TELNYX_CREDENTIAL_CONNECTION_ID in Render to enable direct laptop audio.",
         }
     try:
-        import urllib.request
         url = f"https://api.telnyx.com/v2/telephony_credentials/{TELNYX_CREDENTIAL_CONNECTION_ID}/token"
         req = urllib.request.Request(
             url,
@@ -276,7 +270,6 @@ async def send_message(req: SendMessageRequest, _: str = Depends(require_auth)):
     sid = f"msg_{uuid.uuid4().hex[:16]}"
     if TELNYX_API_KEY:
         try:
-            import urllib.request
             payload = json.dumps({
                 "from": TELNYX_FROM_NUMBER,
                 "to": to_num,
@@ -315,7 +308,7 @@ async def send_message(req: SendMessageRequest, _: str = Depends(require_auth)):
 
 
 # ---------------------------------------------------------------------------
-# Calls API (With Live Status, Answer & Hangup)
+# Calls API (Live Status, Outbound Bridge, Answer, Hangup, Clear)
 # ---------------------------------------------------------------------------
 @app.get("/api/calls")
 async def list_calls(_: str = Depends(require_auth)):
@@ -325,6 +318,17 @@ async def list_calls(_: str = Depends(require_auth)):
             "SELECT * FROM calls ORDER BY started_at DESC LIMIT 200"
         ).fetchall()
         return {"calls": [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
+@app.delete("/api/calls")
+async def clear_calls(_: str = Depends(require_auth)):
+    conn = database.get_connection()
+    try:
+        conn.execute("DELETE FROM calls")
+        conn.commit()
+        return {"status": "cleared"}
     finally:
         conn.close()
 
@@ -344,6 +348,33 @@ async def get_call_status(call_sid: str, _: str = Depends(require_auth)):
         conn.close()
 
 
+@app.post("/api/calls/answer")
+async def answer_call(req: CallActionRequest, _: str = Depends(require_auth)):
+    ok = telnyx_call_control(req.call_sid, "answer")
+    fwd = get_setting("forward_number", "").strip()
+    if ok and fwd and normalize_phone(fwd) != normalize_phone(TELNYX_FROM_NUMBER):
+        telnyx_call_control(req.call_sid, "transfer", {"to": fwd})
+    conn = database.get_connection()
+    try:
+        conn.execute("UPDATE calls SET status = 'answered' WHERE call_sid = ?", (req.call_sid,))
+        conn.commit()
+    finally:
+        conn.close()
+    return {"status": "answered", "telnyx_ok": ok}
+
+
+@app.post("/api/calls/hangup")
+async def hangup_call(req: CallActionRequest, _: str = Depends(require_auth)):
+    ok = telnyx_call_control(req.call_sid, "hangup")
+    conn = database.get_connection()
+    try:
+        conn.execute("UPDATE calls SET status = 'hangup' WHERE call_sid = ?", (req.call_sid,))
+        conn.commit()
+    finally:
+        conn.close()
+    return {"status": "hangup", "telnyx_ok": ok}
+
+
 @app.post("/api/calls/outbound")
 async def place_outbound_call(req: OutboundCallRequest, _: str = Depends(require_auth)):
     to_num = req.to.strip()
@@ -351,15 +382,12 @@ async def place_outbound_call(req: OutboundCallRequest, _: str = Depends(require
         raise HTTPException(status_code=400, detail="Phone number required")
 
     fwd = get_setting("forward_number", "").strip()
-    # Avoid a loop if forward_number is still set to the virtual number itself
-    bridge_mode = bool(fwd and fwd.replace(" ", "").replace("-", "").replace("(", "").replace(")", "") != TELNYX_FROM_NUMBER.replace(" ", "").replace("-", "").replace("(", "").replace(")", ""))
+    bridge_mode = bool(fwd and normalize_phone(fwd) != normalize_phone(TELNYX_FROM_NUMBER))
 
     call_sid = f"call_{uuid.uuid4().hex[:16]}"
     live_mode = False
     if TELNYX_API_KEY and TELNYX_CONNECTION_ID:
         try:
-            import urllib.request
-            # If bridging, dial your real phone first; client_state stores the target to transfer to on answer
             dial_target = fwd if bridge_mode else to_num
             call_payload = {
                 "connection_id": TELNYX_CONNECTION_ID,
@@ -367,7 +395,6 @@ async def place_outbound_call(req: OutboundCallRequest, _: str = Depends(require
                 "from": TELNYX_FROM_NUMBER,
             }
             if bridge_mode:
-                import base64
                 call_payload["client_state"] = base64.b64encode(
                     json.dumps({"bridge_to": to_num}).encode("utf-8")
                 ).decode("utf-8")
@@ -408,6 +435,18 @@ async def place_outbound_call(req: OutboundCallRequest, _: str = Depends(require
         "live_mode": live_mode,
         "bridge_mode": bridge_mode,
         "started_at": ts,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Settings API (GET & POST)
+# ---------------------------------------------------------------------------
+@app.get("/api/settings")
+async def get_settings(_: str = Depends(require_auth)):
+    return {
+        "dnd": get_setting("dnd", "false") == "true",
+        "forward_number": get_setting("forward_number", ""),
+        "auto_reply": get_setting("auto_reply", ""),
     }
 
 
@@ -510,10 +549,8 @@ async def telnyx_webhook(request: Request):
                 from_num = pl.get("from", "Unknown")
                 to_num = pl.get("to", TELNYX_FROM_NUMBER)
                 status = event_type.split(".")[-1]
-                # When your real phone answers an outbound bridge call, automatically transfer to the client
                 if event_type == "call.answered" and pl.get("client_state"):
                     try:
-                        import base64
                         state_raw = base64.b64decode(pl["client_state"]).decode("utf-8")
                         state = json.loads(state_raw)
                         bridge_to = state.get("bridge_to", "").strip()
@@ -546,7 +583,7 @@ async def telnyx_webhook(request: Request):
 
 
 # ---------------------------------------------------------------------------
-# Main Virtual Number UI (iOS Safe-Area + Notifications + Real Call Status + Incoming Modal)
+# Main Virtual Number UI
 # ---------------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
 async def serve_app():
@@ -611,7 +648,7 @@ async def serve_app():
     </div>
   </div>
 
-  <!-- Header (iOS Safe-Area Fixed) -->
+  <!-- Header -->
   <header class="border-b border-white/10 glass safe-top px-3 sm:px-6 pb-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20 w-full min-w-0">
     <div class="flex items-center gap-2.5 min-w-0">
       <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-900/30 shrink-0">
@@ -654,7 +691,7 @@ async def serve_app():
     </div>
   </header>
 
-  <!-- Polished Notifications Dropdown -->
+  <!-- Notifications Dropdown -->
   <div id="notifPanel" class="hidden fixed right-3 sm:right-6 top-[calc(env(safe-area-inset-top)+4.5rem)] w-[calc(100vw-24px)] max-w-sm glass border border-blue-400/30 rounded-3xl shadow-2xl shadow-blue-950/70 z-40 overflow-hidden">
     <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between bg-slate-900/60">
       <div class="flex items-center gap-2">
@@ -700,7 +737,7 @@ async def serve_app():
       </div>
     </section>
 
-    <!-- DIALPAD TAB (Includes Real Voice Effects + Recent Calls) -->
+    <!-- DIALPAD TAB -->
     <section id="tabDialpad" class="hidden flex-1 overflow-y-auto p-4 sm:p-6 safe-bottom">
       <div class="max-w-3xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-5">
         <div class="glass border border-white/10 rounded-3xl p-5 space-y-4 shadow-xl h-fit">
@@ -726,7 +763,6 @@ async def serve_app():
         </div>
 
         <div class="flex flex-col gap-4">
-          <!-- Real Voice Effects Card -->
           <div class="glass border border-white/10 rounded-3xl p-5 space-y-3 shadow-xl">
             <div>
               <h3 class="text-sm font-bold text-white">Real Voice Effects</h3>
@@ -749,7 +785,6 @@ async def serve_app():
             <div class="text-[11px] text-slate-400">Active preset: <span id="activePresetLabel" class="text-sky-300 font-semibold">Normal</span></div>
           </div>
 
-          <!-- Recent Calls Card -->
           <div class="glass border border-white/10 rounded-3xl p-5 flex flex-col gap-3 shadow-xl">
             <div class="flex items-center justify-between">
               <h3 class="text-sm font-bold text-white">Recent Calls</h3>
@@ -761,7 +796,7 @@ async def serve_app():
       </div>
     </section>
 
-    <!-- SETTINGS TAB (Polished iOS Cards & Toggle) -->
+    <!-- SETTINGS TAB -->
     <section id="tabSettings" class="hidden flex-1 overflow-y-auto p-4 sm:p-6 safe-bottom">
       <div class="max-w-lg mx-auto glass border border-blue-400/20 rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xl">
         <div class="flex items-center justify-between border-b border-white/10 pb-3">
@@ -772,7 +807,6 @@ async def serve_app():
           <span class="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/25 text-[10px] font-bold text-sky-300 uppercase">Active</span>
         </div>
 
-        <!-- iOS Toggle Switch for DND -->
         <label class="flex items-center justify-between gap-3 p-4 rounded-2xl bg-slate-950/60 border border-white/10 cursor-pointer">
           <div>
             <div class="text-sm font-semibold text-white">Do Not Disturb</div>
@@ -822,7 +856,7 @@ async def serve_app():
         Incoming Call
       </div>
       <h2 id="incomingCallerNumber" class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight pt-2">Unknown</h2>
-      <p class="text-xs text-slate-400">Tap Answer to connect &amp; bridge audio</p>
+      <p class="text-xs text-slate-400">Tap Answer to connect &amp; hear voice</p>
     </div>
 
     <div class="relative flex items-center justify-center">
@@ -926,6 +960,48 @@ async def serve_app():
     let telnyxClient = null;
     let webrtcCall = null;
     let webrtcReady = false;
+    let ringInterval = null;
+    let callTimerInterval = null;
+    let callSeconds = 0;
+    let isMuted = false;
+    let isSpeaker = false;
+    let ringAudioCtx = null;
+
+    function escapeHtml(s) {
+      return String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function headers() {
+      return {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${authToken}`,
+      };
+    }
+
+    function switchTab(tab) {
+      const tabs = ["inbox", "dialpad", "settings"];
+      tabs.forEach((t) => {
+        const cap = t.charAt(0).toUpperCase() + t.slice(1);
+        const sec = document.getElementById("tab" + cap);
+        const btn = document.getElementById("tab" + cap + "Btn");
+        if (sec) sec.classList.toggle("hidden", t !== tab);
+        if (btn) {
+          if (t === tab) {
+            btn.className = "px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-[11px] sm:text-xs font-semibold shadow-sm transition whitespace-nowrap";
+          } else {
+            btn.className = "px-2.5 sm:px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-[11px] sm:text-xs font-medium transition whitespace-nowrap";
+          }
+        }
+      });
+      if (tab === "settings") loadSettings();
+      if (tab === "dialpad") loadCalls();
+      if (tab === "inbox") loadMessages();
+    }
 
     async function initWebRTC() {
       if (!authToken || telnyxClient) return;
@@ -969,13 +1045,6 @@ async def serve_app():
       }
     }
 
-    function headers() {
-      return {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${authToken}`,
-      };
-    }
-
     async function unlockApp(e) {
       e.preventDefault();
       const pin = document.getElementById("pinInput").value.trim();
@@ -1010,13 +1079,188 @@ async def serve_app():
       document.getElementById("lockScreen").classList.remove("hidden");
     }
 
-    let ringInterval = null;
-    let callTimerInterval = null;
-    let callSeconds = 0;
-    let isMuted = false;
-    let isSpeaker = false;
-    let ringAudioCtx = null;
+    // Notifications
+    function toggleNotifPanel() {
+      const panel = document.getElementById("notifPanel");
+      if (!panel) return;
+      panel.classList.toggle("hidden");
+      if (!panel.classList.contains("hidden")) {
+        const badge = document.getElementById("notifBadge");
+        if (badge) { badge.classList.add("hidden"); badge.textContent = "0"; }
+      }
+    }
 
+    function clearNotifs() {
+      notifications = [];
+      const badge = document.getElementById("notifBadge");
+      if (badge) { badge.classList.add("hidden"); badge.textContent = "0"; }
+      renderNotifList();
+    }
+
+    function pushNotification(title, body, type) {
+      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      notifications.unshift({ title, body, type: type || "sms", time });
+      if (notifications.length > 30) notifications.pop();
+      const badge = document.getElementById("notifBadge");
+      if (badge) {
+        const count = Number(badge.textContent || 0) + 1;
+        badge.textContent = String(count);
+        badge.classList.remove("hidden");
+      }
+      renderNotifList();
+    }
+
+    function renderNotifList() {
+      const el = document.getElementById("notifList");
+      if (!el) return;
+      if (!notifications.length) {
+        el.innerHTML = `<div class="py-6 px-3 text-center text-slate-400">No new notifications yet.</div>`;
+        return;
+      }
+      el.innerHTML = notifications.map((n) => `
+        <div class="p-2.5 rounded-xl hover:bg-white/5 transition">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-white truncate">${escapeHtml(n.title)}</span>
+            <span class="text-[10px] text-slate-400 shrink-0">${escapeHtml(n.time || "")}</span>
+          </div>
+          <div class="text-[11px] text-slate-300 mt-0.5 truncate">${escapeHtml(n.body || "")}</div>
+        </div>
+      `).join("");
+    }
+
+    // Messages
+    function startNewThread() {
+      activeThread = "";
+      document.getElementById("activeThreadTitle").textContent = "New Message";
+      document.getElementById("smsToInput").value = "";
+      document.getElementById("smsToInput").focus();
+      document.getElementById("msgList").innerHTML = `<div class="text-center text-xs text-slate-400 py-8">Enter a phone number below to start texting.</div>`;
+    }
+
+    function openThread(num) {
+      activeThread = num;
+      document.getElementById("activeThreadTitle").textContent = num;
+      document.getElementById("smsToInput").value = num;
+      renderMessages();
+    }
+
+    function renderThreads() {
+      const el = document.getElementById("threadList");
+      if (!el) return;
+      const seen = new Map();
+      allMessages.forEach((m) => {
+        const peer = m.direction === "inbound" ? m.from_number : m.to_number;
+        if (peer && !seen.has(peer)) seen.set(peer, m);
+      });
+      const peers = Array.from(seen.entries());
+      if (!peers.length) {
+        el.innerHTML = `<div class="p-4 text-xs text-slate-500 text-center">No messages yet.</div>`;
+        return;
+      }
+      el.innerHTML = peers.map(([peer, m]) => `
+        <button type="button" onclick="openThread('${escapeHtml(peer)}')" class="w-full text-left px-3 py-2.5 hover:bg-white/5 transition ${peer === activeThread ? 'bg-sky-500/15 border-l-2 border-sky-400' : ''}">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-white truncate">${escapeHtml(peer)}</span>
+            <span class="text-[10px] text-slate-400 shrink-0">${new Date(m.received_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+          </div>
+          <div class="text-[11px] text-slate-400 truncate mt-0.5">${escapeHtml(m.body || "")}</div>
+        </button>
+      `).join("");
+    }
+
+    function renderMessages() {
+      const el = document.getElementById("msgList");
+      if (!el) return;
+      if (!activeThread) {
+        el.innerHTML = `<div class="text-center text-xs text-slate-400 py-8">Select a conversation or tap <strong>+ New</strong>.</div>`;
+        return;
+      }
+      const list = allMessages
+        .filter((m) => (m.direction === "inbound" ? m.from_number : m.to_number) === activeThread)
+        .slice()
+        .reverse();
+      el.innerHTML = list.map((m) => {
+        const out = m.direction === "outbound";
+        return `
+          <div class="flex ${out ? 'justify-end' : 'justify-start'}">
+            <div class="max-w-[82%] px-3.5 py-2 rounded-2xl text-sm ${out ? 'bg-gradient-to-r from-sky-500 to-indigo-600 text-white' : 'bg-slate-800/90 border border-white/10 text-slate-100'}">
+              <div>${escapeHtml(m.body || "")}</div>
+              <div class="text-[10px] opacity-70 mt-1 text-right">${new Date(m.received_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+      el.scrollTop = el.scrollHeight;
+    }
+
+    async function loadMessages() {
+      if (!authToken) return;
+      const res = await fetch("/api/messages", { headers: headers() });
+      if (!res.ok) return;
+      const data = await res.json();
+      allMessages = data.messages || [];
+      if (!activeThread && allMessages.length) {
+        const first = allMessages[0];
+        activeThread = first.direction === "inbound" ? first.from_number : first.to_number;
+        document.getElementById("activeThreadTitle").textContent = activeThread;
+        document.getElementById("smsToInput").value = activeThread;
+      }
+      renderThreads();
+      renderMessages();
+    }
+
+    async function sendSms(e) {
+      e.preventDefault();
+      const to = document.getElementById("smsToInput").value.trim();
+      const body = document.getElementById("smsBodyInput").value.trim();
+      if (!to || !body) return;
+      const res = await fetch("/api/messages/send", {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ to, body }),
+      });
+      if (res.ok) {
+        document.getElementById("smsBodyInput").value = "";
+        activeThread = to;
+        document.getElementById("activeThreadTitle").textContent = to;
+        await loadMessages();
+      }
+    }
+
+    // Dialpad & Voice Effects
+    function dialPress(digit) {
+      const inp = document.getElementById("dialNumber");
+      if (inp) inp.value += digit;
+    }
+
+    function selectVoicePreset(name, semitones) {
+      activeVoicePreset = name;
+      activePitchSemitones = Number(semitones);
+      localStorage.setItem("vn_voice_preset", name);
+      localStorage.setItem("vn_voice_pitch", String(activePitchSemitones));
+      const slider = document.getElementById("pitchSlider");
+      if (slider) slider.value = String(activePitchSemitones);
+      const pitchLbl = document.getElementById("pitchValueLabel");
+      if (pitchLbl) pitchLbl.textContent = `${activePitchSemitones > 0 ? "+" : ""}${activePitchSemitones} semitones`;
+      const presetLbl = document.getElementById("activePresetLabel");
+      if (presetLbl) presetLbl.textContent = name;
+      document.querySelectorAll(".voice-preset-btn").forEach((btn) => {
+        if (btn.getAttribute("data-preset") === name) {
+          btn.className = "voice-preset-btn px-3 py-2 rounded-xl bg-sky-500 text-white text-xs font-semibold transition";
+        } else {
+          btn.className = "voice-preset-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition";
+        }
+      });
+    }
+
+    function updatePitchSlider(val) {
+      activePitchSemitones = Number(val);
+      localStorage.setItem("vn_voice_pitch", String(activePitchSemitones));
+      const pitchLbl = document.getElementById("pitchValueLabel");
+      if (pitchLbl) pitchLbl.textContent = `${activePitchSemitones > 0 ? "+" : ""}${activePitchSemitones} semitones`;
+    }
+
+    // Ringtone & Call UI
     function playRingTonePulse() {
       try {
         if (!ringAudioCtx) {
@@ -1066,12 +1310,13 @@ async def serve_app():
       document.getElementById("callVoiceBadge").textContent = `Voice Effect: ${activeVoicePreset} (${activePitchSemitones > 0 ? "+" : ""}${activePitchSemitones} st)`;
       document.getElementById("callAudioHint").textContent = liveMode
         ? "Waiting for Telnyx call.answered webhook..."
-        : "Configure TELNYX_API_KEY & Forward Number in Settings for real audio.";
+        : "Set TELNYX_CREDENTIAL_CONNECTION_ID in Render for direct laptop audio.";
       document.getElementById("callPulseRing").classList.remove("hidden");
       document.getElementById("callScreenOverlay").classList.remove("hidden");
       document.getElementById("muteLabel").textContent = "Mute";
 
       playRingTonePulse();
+      stopRingTone();
       ringInterval = setInterval(playRingTonePulse, 3000);
 
       if (callStatusPollInterval) clearInterval(callStatusPollInterval);
@@ -1218,11 +1463,12 @@ async def serve_app():
       const data = await res.json();
       allCalls = data.calls || [];
       const el = document.getElementById("callList");
+      if (!el) return;
       el.innerHTML = allCalls.length ? allCalls.map((c) => `
         <div class="p-2.5 rounded-xl bg-slate-950/60 border border-white/5 flex items-center justify-between">
           <div>
             <div class="font-semibold text-white">${escapeHtml(c.direction === 'inbound' ? c.from_number : c.to_number)}</div>
-            <div class="text-[10px] text-slate-400">${c.direction} &bull; ${c.status}</div>
+            <div class="text-[10px] text-slate-400">${escapeHtml(c.direction)} &bull; ${escapeHtml(c.status)}</div>
           </div>
           <span class="text-[10px] text-slate-400">${new Date(c.started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
         </div>
