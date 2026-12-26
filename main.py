@@ -350,16 +350,28 @@ async def place_outbound_call(req: OutboundCallRequest, _: str = Depends(require
     if not to_num:
         raise HTTPException(status_code=400, detail="Phone number required")
 
+    fwd = get_setting("forward_number", "").strip()
+    # Avoid a loop if forward_number is still set to the virtual number itself
+    bridge_mode = bool(fwd and fwd.replace(" ", "").replace("-", "").replace("(", "").replace(")", "") != TELNYX_FROM_NUMBER.replace(" ", "").replace("-", "").replace("(", "").replace(")", ""))
+
     call_sid = f"call_{uuid.uuid4().hex[:16]}"
     live_mode = False
     if TELNYX_API_KEY and TELNYX_CONNECTION_ID:
         try:
             import urllib.request
-            payload = json.dumps({
+            # If bridging, dial your real phone first; client_state stores the target to transfer to on answer
+            dial_target = fwd if bridge_mode else to_num
+            call_payload = {
                 "connection_id": TELNYX_CONNECTION_ID,
-                "to": to_num,
+                "to": dial_target,
                 "from": TELNYX_FROM_NUMBER,
-            }).encode("utf-8")
+            }
+            if bridge_mode:
+                import base64
+                call_payload["client_state"] = base64.b64encode(
+                    json.dumps({"bridge_to": to_num}).encode("utf-8")
+                ).decode("utf-8")
+            payload = json.dumps(call_payload).encode("utf-8")
             http_req = urllib.request.Request(
                 "https://api.telnyx.com/v2/calls",
                 data=payload,
@@ -390,106 +402,12 @@ async def place_outbound_call(req: OutboundCallRequest, _: str = Depends(require
     finally:
         conn.close()
 
-    return {"status": "initiated", "call_sid": call_sid, "live_mode": live_mode, "started_at": ts}
-
-
-@app.post("/api/calls/answer")
-async def answer_incoming_call(req: CallActionRequest, _: str = Depends(require_auth)):
-    """Answers an incoming call and bridges to forward_number if configured."""
-    fwd = get_setting("forward_number", "").strip()
-    ok = telnyx_call_control(req.call_sid, "answer")
-    if ok and fwd:
-        telnyx_call_control(req.call_sid, "transfer", {"to": fwd})
-    conn = database.get_connection()
-    try:
-        conn.execute("UPDATE calls SET status = 'answered' WHERE call_sid = ?", (req.call_sid,))
-        conn.commit()
-    finally:
-        conn.close()
-    return {"status": "answered", "bridged_to": fwd or None}
-
-
-@app.post("/api/calls/hangup")
-async def hangup_call(req: CallActionRequest, _: str = Depends(require_auth)):
-    """Ends an active or ringing call."""
-    telnyx_call_control(req.call_sid, "hangup")
-    conn = database.get_connection()
-    try:
-        conn.execute("UPDATE calls SET status = 'hangup' WHERE call_sid = ?", (req.call_sid,))
-        conn.commit()
-    finally:
-        conn.close()
-    return {"status": "hangup"}
-
-
-@app.delete("/api/calls")
-async def clear_calls(_: str = Depends(require_auth)):
-    conn = database.get_connection()
-    try:
-        conn.execute("DELETE FROM calls")
-        conn.commit()
-        return {"status": "cleared"}
-    finally:
-        conn.close()
-
-
-# ---------------------------------------------------------------------------
-# Contacts, Voicemails & Settings API
-# ---------------------------------------------------------------------------
-@app.get("/api/contacts")
-async def list_contacts(_: str = Depends(require_auth)):
-    conn = database.get_connection()
-    try:
-        rows = conn.execute("SELECT * FROM contacts ORDER BY name ASC").fetchall()
-        return {"contacts": [dict(r) for r in rows]}
-    finally:
-        conn.close()
-
-
-@app.post("/api/contacts")
-async def save_contact(req: ContactRequest, _: str = Depends(require_auth)):
-    conn = database.get_connection()
-    try:
-        if not database.IS_POSTGRES:
-            conn.execute(
-                """
-                INSERT INTO contacts (phone_number, name, created_at)
-                VALUES (?, ?, ?)
-                ON CONFLICT(phone_number) DO UPDATE SET name = excluded.name
-                """,
-                (req.phone_number.strip(), req.name.strip(), now_iso()),
-            )
-        else:
-            conn.execute(
-                """
-                INSERT INTO contacts (phone_number, name, created_at)
-                VALUES (?, ?, ?)
-                ON CONFLICT (phone_number) DO UPDATE SET name = EXCLUDED.name
-                """,
-                (req.phone_number.strip(), req.name.strip(), now_iso()),
-            )
-        conn.commit()
-        return {"status": "saved"}
-    finally:
-        conn.close()
-
-
-@app.get("/api/voicemails")
-async def list_voicemails(_: str = Depends(require_auth)):
-    conn = database.get_connection()
-    try:
-        rows = conn.execute("SELECT * FROM voicemails ORDER BY created_at DESC LIMIT 100").fetchall()
-        return {"voicemails": [dict(r) for r in rows]}
-    finally:
-        conn.close()
-
-
-@app.get("/api/settings")
-async def get_settings(_: str = Depends(require_auth)):
     return {
-        "dnd": get_setting("dnd", "false") == "true",
-        "forward_number": get_setting("forward_number", ""),
-        "auto_reply": get_setting("auto_reply", ""),
+        "status": "initiated",
+        "call_sid": call_sid,
+        "live_mode": live_mode,
+        "bridge_mode": bridge_mode,
+        "started_at": ts,
     }
 
 
@@ -592,6 +510,17 @@ async def telnyx_webhook(request: Request):
                 from_num = pl.get("from", "Unknown")
                 to_num = pl.get("to", TELNYX_FROM_NUMBER)
                 status = event_type.split(".")[-1]
+                # When your real phone answers an outbound bridge call, automatically transfer to the client
+                if event_type == "call.answered" and pl.get("client_state"):
+                    try:
+                        import base64
+                        state_raw = base64.b64decode(pl["client_state"]).decode("utf-8")
+                        state = json.loads(state_raw)
+                        bridge_to = state.get("bridge_to", "").strip()
+                        if bridge_to:
+                            telnyx_call_control(call_sid, "transfer", {"to": bridge_to})
+                    except Exception as bridge_err:
+                        print(f"[BRIDGE TRANSFER ERROR] {bridge_err}")
                 existing = conn.execute(
                     "SELECT id FROM calls WHERE call_sid = ?", (call_sid,)
                 ).fetchone()
