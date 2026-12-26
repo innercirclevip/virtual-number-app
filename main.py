@@ -1,11 +1,11 @@
 """
 Virtual Number App + 3-Segment Client Portal + Mounted Aura AI Server.
 Complete, self-contained, error-free version:
-- All backend endpoints restored (GET/POST /api/settings, /api/calls/answer, /api/calls/hangup, DELETE /api/calls)
-- All frontend JS functions restored (switchTab, loadMessages, sendSms, notifications, dialpad, voice effects, escapeHtml)
+- Auto-logout / re-login prompt on 401 so Render restarts never silently break Save Settings, Messages, or Notifications
+- Clear inline error/success feedback on Save Settings & Send SMS
+- All backend endpoints (GET/POST /api/settings, /api/calls/answer, /api/calls/hangup, DELETE /api/calls)
+- All frontend JS functions (switchTab, loadMessages, sendSms, notifications, dialpad, voice effects, escapeHtml)
 - Telnyx WebRTC SDK wired for direct two-way laptop/browser audio (mic & speakers)
-- Automatic outbound bridge fallback to Forward Calls To number if WebRTC isn't configured
-- iOS safe-area-inset-top header padding & PWA manifest support
 """
 
 import os
@@ -733,6 +733,7 @@ async def serve_app():
             <input id="smsBodyInput" type="text" placeholder="Message..." class="flex-1 min-w-0 rounded-xl bg-slate-950/80 border border-white/15 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" required />
             <button type="submit" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-sm font-semibold text-white shrink-0 whitespace-nowrap">Send</button>
           </div>
+          <p id="smsStatusMsg" class="text-[11px] text-rose-400 hidden"></p>
         </form>
       </div>
     </section>
@@ -843,6 +844,7 @@ async def serve_app():
           Save Settings
         </button>
         <p id="settingsSavedMsg" class="text-xs text-emerald-400 text-center font-medium hidden">✓ Settings saved successfully.</p>
+        <p id="settingsErrorMsg" class="text-xs text-rose-400 text-center font-medium hidden"></p>
       </div>
     </section>
 
@@ -983,6 +985,15 @@ async def serve_app():
       };
     }
 
+    async function apiFetch(url, options = {}) {
+      const opts = { ...options, headers: { ...headers(), ...(options.headers || {}) } };
+      const res = await fetch(url, opts);
+      if (res.status === 401) {
+        lockApp();
+      }
+      return res;
+    }
+
     function switchTab(tab) {
       const tabs = ["inbox", "dialpad", "settings"];
       tabs.forEach((t) => {
@@ -1006,7 +1017,7 @@ async def serve_app():
     async function initWebRTC() {
       if (!authToken || telnyxClient) return;
       try {
-        const res = await fetch("/api/telnyx/webrtc-token", { headers: headers() });
+        const res = await apiFetch("/api/telnyx/webrtc-token");
         if (!res.ok) return;
         const data = await res.json();
         if (!data.enabled || !data.token || typeof TelnyxWebRTC === "undefined") return;
@@ -1195,7 +1206,7 @@ async def serve_app():
 
     async function loadMessages() {
       if (!authToken) return;
-      const res = await fetch("/api/messages", { headers: headers() });
+      const res = await apiFetch("/api/messages");
       if (!res.ok) return;
       const data = await res.json();
       allMessages = data.messages || [];
@@ -1213,17 +1224,28 @@ async def serve_app():
       e.preventDefault();
       const to = document.getElementById("smsToInput").value.trim();
       const body = document.getElementById("smsBodyInput").value.trim();
+      const errEl = document.getElementById("smsStatusMsg");
+      if (errEl) errEl.classList.add("hidden");
       if (!to || !body) return;
-      const res = await fetch("/api/messages/send", {
-        method: "POST",
-        headers: headers(),
-        body: JSON.stringify({ to, body }),
-      });
-      if (res.ok) {
-        document.getElementById("smsBodyInput").value = "";
-        activeThread = to;
-        document.getElementById("activeThreadTitle").textContent = to;
-        await loadMessages();
+      try {
+        const res = await apiFetch("/api/messages/send", {
+          method: "POST",
+          body: JSON.stringify({ to, body }),
+        });
+        if (res.ok) {
+          document.getElementById("smsBodyInput").value = "";
+          activeThread = to;
+          document.getElementById("activeThreadTitle").textContent = to;
+          await loadMessages();
+        } else if (errEl) {
+          errEl.textContent = "Could not send message. Please log in again and check the number.";
+          errEl.classList.remove("hidden");
+        }
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = "Network error while sending SMS.";
+          errEl.classList.remove("hidden");
+        }
       }
     }
 
@@ -1323,7 +1345,7 @@ async def serve_app():
       if (activeCallSid) {
         callStatusPollInterval = setInterval(async () => {
           try {
-            const res = await fetch(`/api/calls/${encodeURIComponent(activeCallSid)}/status`, { headers: headers() });
+            const res = await apiFetch(`/api/calls/${encodeURIComponent(activeCallSid)}/status`);
             if (!res.ok) return;
             const st = await res.json();
             if (st.status === "ringing") {
@@ -1361,9 +1383,8 @@ async def serve_app():
       }
       if (incomingCallSid) {
         try {
-          await fetch("/api/calls/answer", {
+          await apiFetch("/api/calls/answer", {
             method: "POST",
-            headers: headers(),
             body: JSON.stringify({ call_sid: incomingCallSid }),
           });
         } catch (e) {}
@@ -1381,9 +1402,8 @@ async def serve_app():
       }
       if (incomingCallSid) {
         try {
-          await fetch("/api/calls/hangup", {
+          await apiFetch("/api/calls/hangup", {
             method: "POST",
-            headers: headers(),
             body: JSON.stringify({ call_sid: incomingCallSid }),
           });
         } catch (e) {}
@@ -1415,9 +1435,8 @@ async def serve_app():
       }
       if (!skipApi && activeCallSid) {
         try {
-          await fetch("/api/calls/hangup", {
+          await apiFetch("/api/calls/hangup", {
             method: "POST",
-            headers: headers(),
             body: JSON.stringify({ call_sid: activeCallSid }),
           });
         } catch (e) {}
@@ -1443,9 +1462,8 @@ async def serve_app():
         }
       }
       try {
-        const res = await fetch("/api/calls/outbound", {
+        const res = await apiFetch("/api/calls/outbound", {
           method: "POST",
-          headers: headers(),
           body: JSON.stringify({ to }),
         });
         const data = await res.json();
@@ -1458,7 +1476,7 @@ async def serve_app():
 
     async function loadCalls() {
       if (!authToken) return;
-      const res = await fetch("/api/calls", { headers: headers() });
+      const res = await apiFetch("/api/calls");
       if (!res.ok) return;
       const data = await res.json();
       allCalls = data.calls || [];
@@ -1476,13 +1494,13 @@ async def serve_app():
     }
 
     async function clearCalls() {
-      await fetch("/api/calls", { method: "DELETE", headers: headers() });
+      await apiFetch("/api/calls", { method: "DELETE" });
       await loadCalls();
     }
 
     async function loadSettings() {
       if (!authToken) return;
-      const res = await fetch("/api/settings", { headers: headers() });
+      const res = await apiFetch("/api/settings");
       if (!res.ok) return;
       const s = await res.json();
       document.getElementById("setDnd").checked = !!s.dnd;
@@ -1491,6 +1509,11 @@ async def serve_app():
     }
 
     async function saveSettings() {
+      const okMsg = document.getElementById("settingsSavedMsg");
+      const errMsg = document.getElementById("settingsErrorMsg");
+      if (okMsg) okMsg.classList.add("hidden");
+      if (errMsg) errMsg.classList.add("hidden");
+
       const payload = {
         dnd: document.getElementById("setDnd").checked,
         forward_number: document.getElementById("setForward").value.trim(),
@@ -1498,16 +1521,26 @@ async def serve_app():
       };
       const pin = document.getElementById("setPin").value.trim();
       if (pin.length >= 4) payload.app_pin = pin;
-      const res = await fetch("/api/settings", {
-        method: "POST",
-        headers: headers(),
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
-        document.getElementById("setPin").value = "";
-        const msg = document.getElementById("settingsSavedMsg");
-        msg.classList.remove("hidden");
-        setTimeout(() => msg.classList.add("hidden"), 2500);
+      try {
+        const res = await apiFetch("/api/settings", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          document.getElementById("setPin").value = "";
+          if (okMsg) {
+            okMsg.classList.remove("hidden");
+            setTimeout(() => okMsg.classList.add("hidden"), 2500);
+          }
+        } else if (errMsg) {
+          errMsg.textContent = "Failed to save settings. Please unlock with your PIN and try again.";
+          errMsg.classList.remove("hidden");
+        }
+      } catch (err) {
+        if (errMsg) {
+          errMsg.textContent = "Network error while saving settings.";
+          errMsg.classList.remove("hidden");
+        }
       }
     }
 
