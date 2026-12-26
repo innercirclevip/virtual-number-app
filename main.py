@@ -1,12 +1,13 @@
 """
 Virtual Number App + 3-Segment Client Portal + Mounted Aura AI Server.
 All fixes included:
-- iOS responsive layout & header wrapping (Send button always visible)
-- Live notification polling (populates recent inbound calls, SMS & portal alerts on load)
+- iOS safe-area-inset-top header padding (clears Dynamic Island & status bar)
+- Responsive header wrapping & Send button always visible on iPhone
+- Polished Notifications dropdown (clean icons, timestamps, clear empty state)
+- Sleek iOS-style Settings toggle & organized card layout
+- Live Call / Ringing screen overlay with Web Audio ringback tone
 - iOS PWA manifest & apple-touch-icon support
-- Telnyx SMS & Voice Control endpoints
-- Portal state, messages, access code & pending amount endpoints
-- Aura AI mounted cleanly at /aura
+- 3-Segment Client Portal (/portal) & Mounted Aura AI (/aura)
 """
 
 import os
@@ -15,10 +16,10 @@ import uuid
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional, Dict, Any
+from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Request, Depends, Header
-from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -489,7 +490,7 @@ async def telnyx_webhook(request: Request):
 
 
 # ---------------------------------------------------------------------------
-# Main Virtual Number UI (iOS Fixed + Live Notifications + PWA)
+# Main Virtual Number UI (iOS Safe-Area Polished + Notifications + Ringing)
 # ---------------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
 async def serve_app():
@@ -523,18 +524,24 @@ async def serve_app():
         #050a18;
     }
     .glass {
-      background: rgba(15, 23, 42, 0.82);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
+      background: rgba(15, 23, 42, 0.86);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+    }
+    .safe-top {
+      padding-top: max(0.65rem, env(safe-area-inset-top));
+    }
+    .safe-bottom {
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
     }
   </style>
 </head>
-<body class="ambient-bg text-slate-100 h-screen w-full max-w-full flex flex-col overflow-x-hidden overflow-y-hidden">
+<body class="ambient-bg text-slate-100 h-[100dvh] w-full max-w-full flex flex-col overflow-hidden">
 
   <!-- PIN Lock Screen -->
   <div id="lockScreen" class="fixed inset-0 z-50 ambient-bg flex items-center justify-center p-4">
     <div class="w-full max-w-xs glass border border-blue-400/25 rounded-3xl p-6 space-y-5 shadow-2xl text-center">
-      <div class="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-white font-bold text-lg">V</div>
+      <div class="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-white font-bold text-lg shadow-lg shadow-sky-900/40">V</div>
       <div>
         <h2 class="text-lg font-bold text-white">Virtual Number</h2>
         <p class="text-xs text-slate-400 mt-1">Enter your PIN to unlock</p>
@@ -547,10 +554,10 @@ async def serve_app():
     </div>
   </div>
 
-  <!-- Header (iOS Fixed Wrapping) -->
-  <header class="border-b border-white/10 glass px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-10 w-full min-w-0">
+  <!-- Header (iOS Safe-Area Fixed) -->
+  <header class="border-b border-white/10 glass safe-top px-3 sm:px-6 pb-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20 w-full min-w-0">
     <div class="flex items-center gap-2.5 min-w-0">
-      <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-900/30 shrink-0">
+      <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-900/30 shrink-0">
         <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
         </svg>
@@ -566,7 +573,7 @@ async def serve_app():
         <p class="text-[11px] text-slate-400 font-medium truncate">+1 (202) 457-7154</p>
       </div>
     </div>
-    <div class="flex items-center gap-1 bg-slate-950/60 p-1 rounded-2xl border border-white/10 overflow-x-auto max-w-full">
+    <div class="flex items-center gap-1 bg-slate-950/60 p-1 rounded-2xl border border-white/10 max-w-full">
       <button id="tabInboxBtn" onclick="switchTab('inbox')" class="px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-[11px] sm:text-xs font-semibold shadow-sm transition whitespace-nowrap">
         Messages
       </button>
@@ -580,7 +587,7 @@ async def serve_app():
         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0" />
         </svg>
-        <span id="notifBadge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center">0</span>
+        <span id="notifBadge" class="hidden absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center">0</span>
       </button>
       <button onclick="lockApp()" class="px-2 py-1.5 rounded-xl text-amber-400 hover:bg-white/5 text-xs font-medium transition shrink-0" title="Lock App">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -590,14 +597,20 @@ async def serve_app():
     </div>
   </header>
 
-  <!-- Notifications Dropdown -->
-  <div id="notifPanel" class="hidden fixed top-16 right-3 sm:right-6 w-[calc(100vw-24px)] max-w-sm glass border border-blue-400/30 rounded-2xl shadow-2xl z-40 overflow-hidden">
-    <div class="px-4 py-2.5 border-b border-white/10 flex items-center justify-between">
-      <span class="text-xs font-bold uppercase tracking-wider text-sky-300">Notifications</span>
-      <button onclick="clearNotifs()" class="text-[11px] text-slate-400 hover:text-white">Clear</button>
+  <!-- Polished Notifications Dropdown -->
+  <div id="notifPanel" class="hidden fixed right-3 sm:right-6 top-[calc(env(safe-area-inset-top)+4.5rem)] w-[calc(100vw-24px)] max-w-sm glass border border-blue-400/30 rounded-3xl shadow-2xl shadow-blue-950/70 z-40 overflow-hidden">
+    <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between bg-slate-900/60">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+        <span class="text-xs font-bold uppercase tracking-wider text-sky-300">Notifications</span>
+      </div>
+      <div class="flex items-center gap-3">
+        <button onclick="clearNotifs()" class="text-[11px] font-semibold text-rose-300 hover:text-rose-200 transition">Clear</button>
+        <button onclick="toggleNotifPanel()" class="text-[11px] text-slate-400 hover:text-white transition">✕</button>
+      </div>
     </div>
     <div id="notifList" class="max-h-72 overflow-y-auto divide-y divide-white/5 p-2 text-xs text-slate-300">
-      <div class="p-3 text-center text-slate-500">No new notifications.</div>
+      <div class="py-6 px-3 text-center text-slate-400">No new notifications yet.</div>
     </div>
   </div>
 
@@ -620,7 +633,7 @@ async def serve_app():
           <a href="/portal?mode=agent" class="px-2.5 py-1 rounded-lg bg-indigo-500/20 border border-indigo-400/30 text-[11px] font-semibold text-indigo-200 whitespace-nowrap">Aura Portal →</a>
         </div>
         <div id="msgList" class="flex-1 overflow-y-auto p-4 space-y-2.5 min-h-0"></div>
-        <form onsubmit="sendSms(event)" class="p-2.5 sm:p-3 border-t border-white/10 glass flex flex-col gap-2 shrink-0 w-full">
+        <form onsubmit="sendSms(event)" class="p-2.5 sm:p-3 safe-bottom border-t border-white/10 glass flex flex-col gap-2 shrink-0 w-full">
           <input id="smsToInput" type="tel" placeholder="+13235550100" class="w-full rounded-xl bg-slate-950/80 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400" required />
           <div class="flex items-center gap-2 w-full min-w-0">
             <input id="smsBodyInput" type="text" placeholder="Message..." class="flex-1 min-w-0 rounded-xl bg-slate-950/80 border border-white/15 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" required />
@@ -631,9 +644,9 @@ async def serve_app():
     </section>
 
     <!-- DIALPAD TAB -->
-    <section id="tabDialpad" class="hidden flex-1 overflow-y-auto p-4 sm:p-6">
+    <section id="tabDialpad" class="hidden flex-1 overflow-y-auto p-4 sm:p-6 safe-bottom">
       <div class="max-w-3xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div class="glass border border-white/10 rounded-3xl p-5 space-y-4">
+        <div class="glass border border-white/10 rounded-3xl p-5 space-y-4 shadow-xl">
           <input id="dialNumber" type="tel" placeholder="+1..." class="w-full text-center text-xl font-bold rounded-2xl bg-slate-950/80 border border-white/15 py-3 text-white focus:outline-none focus:border-sky-400" />
           <div class="grid grid-cols-3 gap-2.5">
             <button onclick="dialPress('1')" class="py-3 rounded-2xl bg-slate-800/80 hover:bg-slate-700 font-bold">1</button>
@@ -654,7 +667,7 @@ async def serve_app():
             <button onclick="document.getElementById('dialNumber').value=''" class="px-4 py-3 rounded-2xl bg-slate-800 font-semibold text-sm">Clear</button>
           </div>
         </div>
-        <div class="glass border border-white/10 rounded-3xl p-5 flex flex-col gap-3">
+        <div class="glass border border-white/10 rounded-3xl p-5 flex flex-col gap-3 shadow-xl">
           <div class="flex items-center justify-between">
             <h3 class="text-sm font-bold text-white">Recent Calls</h3>
             <button onclick="clearCalls()" class="text-xs text-rose-400 hover:text-rose-300">Clear</button>
@@ -664,40 +677,63 @@ async def serve_app():
       </div>
     </section>
 
-    <!-- SETTINGS TAB -->
-    <section id="tabSettings" class="hidden flex-1 overflow-y-auto p-4 sm:p-6">
-      <div class="max-w-lg mx-auto glass border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4">
-        <h2 class="text-lg font-bold text-white">Settings &amp; Security</h2>
-        <label class="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-950/60 border border-white/10">
+    <!-- SETTINGS TAB (Polished iOS Cards & Toggle) -->
+    <section id="tabSettings" class="hidden flex-1 overflow-y-auto p-4 sm:p-6 safe-bottom">
+      <div class="max-w-lg mx-auto glass border border-blue-400/20 rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xl">
+        <div class="flex items-center justify-between border-b border-white/10 pb-3">
+          <div>
+            <h2 class="text-lg font-bold text-white">Settings &amp; Security</h2>
+            <p class="text-[11px] text-slate-400">Manage call routing, alerts, and app lock PIN</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/25 text-[10px] font-bold text-sky-300 uppercase">Active</span>
+        </div>
+
+        <!-- iOS Toggle Switch for DND -->
+        <label class="flex items-center justify-between gap-3 p-4 rounded-2xl bg-slate-950/60 border border-white/10 cursor-pointer">
           <div>
             <div class="text-sm font-semibold text-white">Do Not Disturb</div>
-            <div class="text-xs text-slate-400">Mute incoming rings</div>
+            <div class="text-xs text-slate-400 mt-0.5">Mute incoming rings &amp; alerts</div>
           </div>
-          <input id="setDnd" type="checkbox" class="w-5 h-5 accent-sky-500" />
+          <div class="relative inline-flex items-center">
+            <input id="setDnd" type="checkbox" class="sr-only peer" />
+            <div class="w-11 h-6 bg-slate-700 rounded-full peer peer-checked:bg-sky-500 transition-colors"></div>
+            <div class="absolute left-0.5 top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform peer-checked:translate-x-5"></div>
+          </div>
         </label>
-        <div>
-          <label class="text-xs text-slate-400 font-semibold">Forward Calls To</label>
-          <input id="setForward" type="tel" placeholder="+1..." class="mt-1 w-full rounded-xl bg-slate-950/80 border border-white/15 px-3 py-2.5 text-sm text-white" />
+
+        <div class="space-y-4">
+          <div class="p-4 rounded-2xl bg-slate-950/50 border border-white/10 space-y-3">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-sky-300">Call &amp; SMS Routing</div>
+            <div>
+              <label class="text-xs text-slate-400 font-medium">Forward Calls To</label>
+              <input id="setForward" type="tel" placeholder="+1 (202) 457-7154" class="mt-1.5 w-full rounded-xl bg-slate-950/80 border border-white/15 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
+            </div>
+            <div>
+              <label class="text-xs text-slate-400 font-medium">Auto-Reply Message</label>
+              <textarea id="setAutoReply" rows="2" placeholder="Hey! I'm away right now..." class="mt-1.5 w-full rounded-xl bg-slate-950/80 border border-white/15 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400"></textarea>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-2xl bg-slate-950/50 border border-white/10 space-y-2">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300">Security</div>
+            <label class="text-xs text-slate-400 font-medium block">New PIN (4+ digits)</label>
+            <input id="setPin" type="password" inputmode="numeric" placeholder="Leave blank to keep current" class="w-full rounded-xl bg-slate-950/80 border border-white/15 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
+          </div>
         </div>
-        <div>
-          <label class="text-xs text-slate-400 font-semibold">Auto-Reply Message</label>
-          <textarea id="setAutoReply" rows="2" placeholder="Hey! I'm away right now..." class="mt-1 w-full rounded-xl bg-slate-950/80 border border-white/15 px-3 py-2.5 text-sm text-white"></textarea>
-        </div>
-        <div>
-          <label class="text-xs text-slate-400 font-semibold">New PIN (4+ digits)</label>
-          <input id="setPin" type="password" inputmode="numeric" placeholder="Leave blank to keep current" class="mt-1 w-full rounded-xl bg-slate-950/80 border border-white/15 px-3 py-2.5 text-sm text-white" />
-        </div>
-        <button onclick="saveSettings()" class="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 text-sm font-semibold text-white">Save Settings</button>
-        <p id="settingsSavedMsg" class="text-xs text-emerald-400 text-center hidden">Settings saved.</p>
+
+        <button onclick="saveSettings()" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-sm font-semibold text-white shadow-lg shadow-sky-900/30 transition active:scale-[0.98]">
+          Save Settings
+        </button>
+        <p id="settingsSavedMsg" class="text-xs text-emerald-400 text-center font-medium hidden">✓ Settings saved successfully.</p>
       </div>
     </section>
 
   </main>
 
   <!-- Live Call / Ringing Screen Overlay -->
-  <div id="callScreenOverlay" class="hidden fixed inset-0 z-50 ambient-bg flex flex-col items-center justify-between py-14 px-6">
+  <div id="callScreenOverlay" class="hidden fixed inset-0 z-50 ambient-bg flex flex-col items-center justify-between py-14 px-6 safe-top safe-bottom">
     <div class="text-center space-y-2 mt-6">
-      <div id="callStateBadge" class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-bold uppercase tracking-widest">
+      <div id="callStateBadge" class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-bold uppercase tracking-widest">
         <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
         <span id="callStatusText">Ringing...</span>
       </div>
@@ -798,6 +834,7 @@ async def serve_app():
           ? "px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-[11px] sm:text-xs font-semibold shadow-sm transition whitespace-nowrap"
           : "px-2.5 sm:px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-[11px] sm:text-xs font-medium transition whitespace-nowrap";
       });
+      document.getElementById("notifPanel").classList.add("hidden");
     }
 
     function toggleNotifPanel() {
@@ -822,18 +859,28 @@ async def serve_app():
     function renderNotifList() {
       const el = document.getElementById("notifList");
       if (!notifications.length) {
-        el.innerHTML = `<div class="p-3 text-center text-slate-500">No new notifications.</div>`;
+        el.innerHTML = `<div class="py-6 px-3 text-center text-slate-400">No new notifications yet.</div>`;
         return;
       }
-      el.innerHTML = notifications.slice(0, 20).map((n) => `
-        <div class="p-2.5 rounded-xl hover:bg-white/5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-semibold text-white truncate">${escapeHtml(n.title)}</span>
-            <span class="text-[10px] text-slate-400 shrink-0">${n.time}</span>
-          </div>
-          <div class="text-[11px] text-slate-300 truncate mt-0.5">${escapeHtml(n.body)}</div>
-        </div>
-      `).join("");
+      el.innerHTML = notifications.slice(0, 20).map((n) => {
+        const badgeColor = n.type === "call"
+          ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/25"
+          : n.type === "portal"
+          ? "bg-indigo-500/20 text-indigo-300 border-indigo-400/25"
+          : "bg-sky-500/20 text-sky-300 border-sky-400/25";
+        const label = n.type === "call" ? "CALL" : n.type === "portal" ? "PORTAL" : "SMS";
+        return `
+          <div class="p-3 rounded-2xl hover:bg-white/5 transition space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="px-1.5 py-0.5 rounded-md border text-[9px] font-bold shrink-0 ${badgeColor}">${label}</span>
+                <span class="font-semibold text-white truncate">${escapeHtml(n.title)}</span>
+              </div>
+              <span class="text-[10px] text-slate-400 shrink-0">${n.time}</span>
+            </div>
+            <div class="text-[11px] text-slate-300 truncate pl-1">${escapeHtml(n.body)}</div>
+          </div>`;
+      }).join("");
     }
 
     async function loadMessages() {
