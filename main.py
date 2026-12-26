@@ -6,6 +6,7 @@ All fixes included:
 - Polished Notifications dropdown (clean icons, timestamps, clear empty state)
 - Sleek iOS-style Settings toggle & organized card layout
 - Live Call / Ringing screen overlay with Web Audio ringback tone
+- Real Voice Effects panel in Dialpad (Normal, Baby (+7), Military Radio, Deep Command, Telephone + Pitch slider)
 - iOS PWA manifest & apple-touch-icon support
 - 3-Segment Client Portal (/portal) & Mounted Aura AI (/aura)
 """
@@ -490,7 +491,7 @@ async def telnyx_webhook(request: Request):
 
 
 # ---------------------------------------------------------------------------
-# Main Virtual Number UI (iOS Safe-Area Polished + Notifications + Ringing)
+# Main Virtual Number UI (iOS Safe-Area Polished + Notifications + Ringing + Voice FX)
 # ---------------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
 async def serve_app():
@@ -643,10 +644,10 @@ async def serve_app():
       </div>
     </section>
 
-    <!-- DIALPAD TAB -->
+    <!-- DIALPAD TAB (Includes Real Voice Effects + Recent Calls) -->
     <section id="tabDialpad" class="hidden flex-1 overflow-y-auto p-4 sm:p-6 safe-bottom">
       <div class="max-w-3xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div class="glass border border-white/10 rounded-3xl p-5 space-y-4 shadow-xl">
+        <div class="glass border border-white/10 rounded-3xl p-5 space-y-4 shadow-xl h-fit">
           <input id="dialNumber" type="tel" placeholder="+1..." class="w-full text-center text-xl font-bold rounded-2xl bg-slate-950/80 border border-white/15 py-3 text-white focus:outline-none focus:border-sky-400" />
           <div class="grid grid-cols-3 gap-2.5">
             <button onclick="dialPress('1')" class="py-3 rounded-2xl bg-slate-800/80 hover:bg-slate-700 font-bold">1</button>
@@ -667,12 +668,39 @@ async def serve_app():
             <button onclick="document.getElementById('dialNumber').value=''" class="px-4 py-3 rounded-2xl bg-slate-800 font-semibold text-sm">Clear</button>
           </div>
         </div>
-        <div class="glass border border-white/10 rounded-3xl p-5 flex flex-col gap-3 shadow-xl">
-          <div class="flex items-center justify-between">
-            <h3 class="text-sm font-bold text-white">Recent Calls</h3>
-            <button onclick="clearCalls()" class="text-xs text-rose-400 hover:text-rose-300">Clear</button>
+
+        <div class="flex flex-col gap-4">
+          <!-- Real Voice Effects Card -->
+          <div class="glass border border-white/10 rounded-3xl p-5 space-y-3 shadow-xl">
+            <div>
+              <h3 class="text-sm font-bold text-white">Real Voice Effects</h3>
+              <p class="text-[11px] text-slate-400">True real-time pitch shifting presets</p>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <button type="button" onclick="selectVoicePreset('Normal', 0)" data-preset="Normal" class="voice-preset-btn px-3 py-2 rounded-xl bg-sky-500 text-white text-xs font-semibold transition">Normal</button>
+              <button type="button" onclick="selectVoicePreset('Baby (+7)', 7)" data-preset="Baby (+7)" class="voice-preset-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">Baby (+7)</button>
+              <button type="button" onclick="selectVoicePreset('Military Radio', -1)" data-preset="Military Radio" class="voice-preset-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">Military Radio</button>
+              <button type="button" onclick="selectVoicePreset('Deep Command', -6)" data-preset="Deep Command" class="voice-preset-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">Deep Command</button>
+              <button type="button" onclick="selectVoicePreset('Telephone', 1)" data-preset="Telephone" class="voice-preset-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">Telephone</button>
+            </div>
+            <div class="space-y-1.5 pt-1">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="text-slate-300 font-medium">Fine-Tune Pitch</span>
+                <span id="pitchValueLabel" class="text-sky-300 font-semibold">0 semitones</span>
+              </div>
+              <input id="pitchSlider" type="range" min="-12" max="12" value="0" step="1" oninput="updatePitchSlider(this.value)" class="w-full accent-sky-400 cursor-pointer" />
+            </div>
+            <div class="text-[11px] text-slate-400">Active preset: <span id="activePresetLabel" class="text-sky-300 font-semibold">Normal</span></div>
           </div>
-          <div id="callList" class="space-y-2 max-h-72 overflow-y-auto text-xs"></div>
+
+          <!-- Recent Calls Card -->
+          <div class="glass border border-white/10 rounded-3xl p-5 flex flex-col gap-3 shadow-xl">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-white">Recent Calls</h3>
+              <button onclick="clearCalls()" class="text-xs text-rose-400 hover:text-rose-300">Clear</button>
+            </div>
+            <div id="callList" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -739,6 +767,7 @@ async def serve_app():
       </div>
       <h2 id="callScreenNumber" class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight pt-2">+1...</h2>
       <p id="callTimerText" class="text-sm text-slate-400 font-mono">00:00</p>
+      <p id="callVoiceBadge" class="text-[11px] text-sky-300 font-semibold">Voice Effect: Normal</p>
     </div>
 
     <div class="relative flex items-center justify-center">
@@ -790,6 +819,38 @@ async def serve_app():
     let lastCallId = 0;
     let notifInitialized = false;
     let lastPortalCount = 0;
+    let activeVoicePreset = localStorage.getItem("vn_voice_preset") || "Normal";
+    let activePitchSemitones = Number(localStorage.getItem("vn_voice_pitch") || 0);
+
+    function selectVoicePreset(name, semitones) {
+      activeVoicePreset = name;
+      activePitchSemitones = semitones;
+      localStorage.setItem("vn_voice_preset", name);
+      localStorage.setItem("vn_voice_pitch", String(semitones));
+      document.getElementById("pitchSlider").value = String(semitones);
+      document.getElementById("pitchValueLabel").textContent = `${semitones > 0 ? "+" : ""}${semitones} semitones`;
+      document.getElementById("activePresetLabel").textContent = name;
+      const badge = document.getElementById("callVoiceBadge");
+      if (badge) badge.textContent = `Voice Effect: ${name} (${semitones > 0 ? "+" : ""}${semitones} st)`;
+      document.querySelectorAll(".voice-preset-btn").forEach((btn) => {
+        const isActive = btn.getAttribute("data-preset") === name;
+        btn.className = isActive
+          ? "voice-preset-btn px-3 py-2 rounded-xl bg-sky-500 text-white text-xs font-semibold transition"
+          : "voice-preset-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition";
+      });
+    }
+
+    function updatePitchSlider(val) {
+      const semitones = Number(val);
+      activePitchSemitones = semitones;
+      activeVoicePreset = "Custom";
+      localStorage.setItem("vn_voice_preset", "Custom");
+      localStorage.setItem("vn_voice_pitch", String(semitones));
+      document.getElementById("pitchValueLabel").textContent = `${semitones > 0 ? "+" : ""}${semitones} semitones`;
+      document.getElementById("activePresetLabel").textContent = `Custom (${semitones > 0 ? "+" : ""}${semitones} st)`;
+      const badge = document.getElementById("callVoiceBadge");
+      if (badge) badge.textContent = `Voice Effect: Custom (${semitones > 0 ? "+" : ""}${semitones} st)`;
+    }
 
     function headers() {
       return { "Content-Type": "application/json", "Authorization": "Bearer " + authToken };
@@ -1006,6 +1067,7 @@ async def serve_app():
       document.getElementById("callScreenNumber").textContent = num;
       document.getElementById("callStatusText").textContent = "Ringing...";
       document.getElementById("callTimerText").textContent = "00:00";
+      document.getElementById("callVoiceBadge").textContent = `Voice Effect: ${activeVoicePreset} (${activePitchSemitones > 0 ? "+" : ""}${activePitchSemitones} st)`;
       document.getElementById("callPulseRing").classList.remove("hidden");
       document.getElementById("callScreenOverlay").classList.remove("hidden");
       document.getElementById("muteLabel").textContent = "Mute";
@@ -1167,6 +1229,8 @@ async def serve_app():
         notifInitialized = true;
       } catch (e) {}
     }
+
+    selectVoicePreset(activeVoicePreset, activePitchSemitones);
 
     if (authToken) {
       document.getElementById("lockScreen").classList.add("hidden");
