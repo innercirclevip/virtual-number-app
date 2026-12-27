@@ -588,6 +588,14 @@ async def serve_app():
     <div id="callNumber" class="text-3xl font-extrabold text-white tracking-wider">+1</div>
     <div id="callTimer" class="text-sm font-mono text-slate-300">00:00</div>
     <div id="callStatus" class="text-xs text-amber-300"></div>
+    <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+      <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold mr-1">Voice FX:</span>
+      <button type="button" data-fx="none" onclick="setVoiceFx('none')" class="fx-btn px-3 py-1.5 rounded-full bg-sky-500 text-white text-xs font-semibold">Normal</button>
+      <button type="button" data-fx="deep" onclick="setVoiceFx('deep')" class="fx-btn px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Deep</button>
+      <button type="button" data-fx="warm" onclick="setVoiceFx('warm')" class="fx-btn px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Warm</button>
+      <button type="button" data-fx="bright" onclick="setVoiceFx('bright')" class="fx-btn px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Bright</button>
+      <button type="button" data-fx="robot" onclick="setVoiceFx('robot')" class="fx-btn px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Synth</button>
+    </div>
     <div class="flex items-center gap-4 pt-4">
       <button id="answerBtn" onclick="answerIncomingCall()" class="hidden px-7 py-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-white text-sm font-bold shadow-lg">Answer</button>
       <button onclick="hangupActiveCall()" class="px-7 py-3.5 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-sm font-bold shadow-lg">End Call</button>
@@ -607,20 +615,144 @@ async def serve_app():
     let callTimerInterval = null;
     let callSeconds = 0;
 
-    function pinTap(d) {{ const inp = document.getElementById("pinInput"); if (inp.value.length < 8) inp.value += d; }}
-    function pinClear() {{ document.getElementById("pinInput").value = ""; }}
-    function pinBackspace() {{ const inp = document.getElementById("pinInput"); inp.value = inp.value.slice(0, -1); }}
-    function dialTap(d) {{ document.getElementById("dialInput").value += d; }}
-    function dialBackspace() {{ const inp = document.getElementById("dialInput"); inp.value = inp.value.slice(0, -1); }}
+    // Web Audio Voice FX state
+    let voiceFxPreset = "none";
+    let fxAudioCtx = null;
+    let fxRawStream = null;
+    let fxDest = null;
+    let fxHighpass = null;
+    let fxLowpass = null;
+    let fxPeaking = null;
+    let fxShaper = null;
+    let fxModOsc = null;
+    let fxModGain = null;
 
-    function switchTab(tab) {{
-      ["dialer", "messages", "settings"].forEach((t) => {{
-        document.getElementById("view-" + t).classList.toggle("hidden", t !== tab);
-        const btn = document.getElementById("tab-" + t);
-        btn.className = t === tab
-          ? "px-3 py-1.5 rounded-xl bg-sky-500 text-white text-xs font-semibold"
-          : "px-3 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium";
+    function makeDistortionCurve(amount) {{
+      const samples = 44100;
+      const curve = new Float32Array(samples);
+      const deg = Math.PI / 180;
+      for (let i = 0; i < samples; ++i) {{
+        const x = (i * 2) / samples - 1;
+        curve[i] = ((3 + amount) * x * 20 * deg) / (Math.PI + amount * Math.abs(x));
+      }}
+      return curve;
+    }}
+
+    function applyVoiceFxNodes() {{
+      if (!fxAudioCtx || !fxHighpass || !fxLowpass || !fxPeaking || !fxShaper || !fxModGain) return;
+      const now = fxAudioCtx.currentTime;
+      fxShaper.curve = null;
+      fxModGain.gain.setTargetAtTime(0, now, 0.03);
+
+      if (voiceFxPreset === "deep") {{
+        fxHighpass.frequency.setTargetAtTime(65, now, 0.04);
+        fxLowpass.frequency.setTargetAtTime(2400, now, 0.04);
+        fxPeaking.type = "lowshelf";
+        fxPeaking.frequency.setTargetAtTime(220, now, 0.04);
+        fxPeaking.gain.setTargetAtTime(7, now, 0.04);
+      }} else if (voiceFxPreset === "warm") {{
+        fxHighpass.frequency.setTargetAtTime(180, now, 0.04);
+        fxLowpass.frequency.setTargetAtTime(3400, now, 0.04);
+        fxPeaking.type = "peaking";
+        fxPeaking.frequency.setTargetAtTime(900, now, 0.04);
+        fxPeaking.gain.setTargetAtTime(3.5, now, 0.04);
+      }} else if (voiceFxPreset === "bright") {{
+        fxHighpass.frequency.setTargetAtTime(240, now, 0.04);
+        fxLowpass.frequency.setTargetAtTime(7800, now, 0.04);
+        fxPeaking.type = "highshelf";
+        fxPeaking.frequency.setTargetAtTime(2600, now, 0.04);
+        fxPeaking.gain.setTargetAtTime(6, now, 0.04);
+      }} else if (voiceFxPreset === "robot") {{
+        fxHighpass.frequency.setTargetAtTime(300, now, 0.04);
+        fxLowpass.frequency.setTargetAtTime(3200, now, 0.04);
+        fxPeaking.type = "bandpass";
+        fxPeaking.frequency.setTargetAtTime(1200, now, 0.04);
+        fxPeaking.gain.setTargetAtTime(2, now, 0.04);
+        fxShaper.curve = makeDistortionCurve(28);
+        fxModGain.gain.setTargetAtTime(0.35, now, 0.04);
+      }} else {{
+        fxHighpass.frequency.setTargetAtTime(20, now, 0.04);
+        fxLowpass.frequency.setTargetAtTime(20000, now, 0.04);
+        fxPeaking.type = "peaking";
+        fxPeaking.frequency.setTargetAtTime(1000, now, 0.04);
+        fxPeaking.gain.setTargetAtTime(0, now, 0.04);
+      }}
+    }}
+
+    function setVoiceFx(preset) {{
+      voiceFxPreset = preset;
+      document.querySelectorAll(".fx-btn").forEach((btn) => {{
+        const active = btn.getAttribute("data-fx") === preset;
+        btn.className = active
+          ? "fx-btn px-3 py-1.5 rounded-full bg-sky-500 text-white text-xs font-semibold"
+          : "fx-btn px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium";
       }});
+      applyVoiceFxNodes();
+    }}
+
+    async function getProcessedMicStream() {{
+      cleanupVoiceFx();
+      const raw = await navigator.mediaDevices.getUserMedia({{
+        audio: {{ echoCancellation: true, noiseSuppression: true, autoGainControl: true }},
+        video: false,
+      }});
+      fxRawStream = raw;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return raw;
+
+      const ctx = new AudioCtx();
+      fxAudioCtx = ctx;
+      const source = ctx.createMediaStreamSource(raw);
+      fxHighpass = ctx.createBiquadFilter();
+      fxHighpass.type = "highpass";
+      fxPeaking = ctx.createBiquadFilter();
+      fxLowpass = ctx.createBiquadFilter();
+      fxLowpass.type = "lowpass";
+      fxShaper = ctx.createWaveShaper();
+
+      // Ring-modulator carrier for Synth/Robot FX
+      fxModOsc = ctx.createOscillator();
+      fxModOsc.type = "sawtooth";
+      fxModOsc.frequency.value = 55;
+      fxModGain = ctx.createGain();
+      fxModGain.gain.value = 0;
+
+      const modTarget = ctx.createGain();
+      modTarget.gain.value = 1;
+      fxModOsc.connect(fxModGain);
+      fxModGain.connect(modTarget.gain);
+      fxModOsc.start();
+
+      fxDest = ctx.createMediaStreamDestination();
+      source.connect(fxHighpass);
+      fxHighpass.connect(fxPeaking);
+      fxPeaking.connect(fxLowpass);
+      fxLowpass.connect(fxShaper);
+      fxShaper.connect(modTarget);
+      modTarget.connect(fxDest);
+      applyVoiceFxNodes();
+
+      return fxDest.stream;
+    }}
+
+    function replaceOutboundSenderTrack(stream) {{
+      const pc = activeWebRTCCall && (activeWebRTCCall.peerConnection || activeWebRTCCall._peerConnection);
+      const track = stream && stream.getAudioTracks && stream.getAudioTracks()[0];
+      if (!pc || !track || !pc.getSenders) return;
+      const sender = pc.getSenders().find((s) => s.track && s.track.kind === "audio");
+      if (sender && sender.replaceTrack) {{
+        sender.replaceTrack(track).catch((e) => console.warn("[VoiceFX] replaceTrack failed:", e));
+      }}
+    }}
+
+    function cleanupVoiceFx() {{
+      try {{ if (fxModOsc) fxModOsc.stop(); }} catch (e) {{}}
+      try {{ if (fxRawStream) fxRawStream.getTracks().forEach((t) => t.stop()); }} catch (e) {{}}
+      try {{ if (fxAudioCtx) fxAudioCtx.close(); }} catch (e) {{}}
+      fxModOsc = null;
+      fxRawStream = null;
+      fxAudioCtx = null;
+      fxDest = null;
     }}
 
     async function apiFetch(url, options = {{}}) {{
@@ -774,6 +906,7 @@ async def serve_app():
 
     function closeCallModal() {{
       stopRingTone();
+      cleanupVoiceFx();
       if (callTimerInterval) {{ clearInterval(callTimerInterval); callTimerInterval = null; }}
       activeWebRTCCall = null;
       activeCallControlId = "";
@@ -787,12 +920,19 @@ async def serve_app():
       if (!num) return;
       if (webrtcReady && telnyxClient) {{
         startRingingUI(num, "", true, false);
+        let customStream = null;
+        try {{
+          customStream = await getProcessedMicStream();
+        }} catch (e) {{
+          console.warn("[VoiceFX] Falling back to default mic:", e);
+        }}
         activeWebRTCCall = telnyxClient.newCall({{
           destinationNumber: num,
           callerNumber: "{TELNYX_FROM_NUMBER}",
-          audio: true,
+          audio: customStream || true,
           video: false,
         }});
+        if (customStream) setTimeout(() => replaceOutboundSenderTrack(customStream), 600);
         return;
       }}
       const res = await apiFetch("/api/calls/outbound", {{
@@ -813,7 +953,14 @@ async def serve_app():
       stopRingTone();
       document.getElementById("answerBtn").classList.add("hidden");
       if (activeWebRTCCall) {{
-        activeWebRTCCall.answer();
+        let customStream = null;
+        try {{
+          customStream = await getProcessedMicStream();
+        }} catch (e) {{
+          console.warn("[VoiceFX] Falling back to default mic:", e);
+        }}
+        activeWebRTCCall.answer({{ audio: customStream || true }});
+        if (customStream) setTimeout(() => replaceOutboundSenderTrack(customStream), 600);
         startRingingUI(document.getElementById("callNumber").textContent, "", true, true);
         return;
       }}
