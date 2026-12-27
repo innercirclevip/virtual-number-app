@@ -446,13 +446,20 @@ async def serve_app():
     body {{ font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }}
     .ambient-bg {{
       background:
-        radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.16), transparent 36%),
-        radial-gradient(circle at 88% 12%, rgba(59, 130, 246, 0.14), transparent 34%),
-        radial-gradient(circle at 50% 95%, rgba(99, 102, 241, 0.16), transparent 44%),
-        #050a18;
+        radial-gradient(circle at 15% 12%, rgba(34, 197, 94, 0.14), transparent 36%),
+        radial-gradient(circle at 86% 18%, rgba(56, 189, 248, 0.14), transparent 38%),
+        linear-gradient(180deg, rgba(6, 18, 28, 0.94) 0%, rgba(4, 11, 18, 0.98) 100%),
+        repeating-linear-gradient(
+          0deg,
+          rgba(34, 197, 94, 0.03) 0px,
+          rgba(34, 197, 94, 0.03) 1px,
+          transparent 1px,
+          transparent 4px
+        );
+      background-color: #040d14;
     }}
     .glass {{
-      background: rgba(15, 23, 42, 0.78);
+      background: rgba(9, 24, 36, 0.82);
       backdrop-filter: blur(22px);
       -webkit-backdrop-filter: blur(22px);
     }}
@@ -588,9 +595,12 @@ async def serve_app():
     <div id="callNumber" class="text-3xl font-extrabold text-white tracking-wider">+1</div>
     <div id="callTimer" class="text-sm font-mono text-slate-300">00:00</div>
     <div id="callStatus" class="text-xs text-amber-300"></div>
-    <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
-      <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold mr-1">Voice FX:</span>
-      <button type="button" data-fx="none" onclick="setVoiceFx('none')" class="fx-btn px-3 py-1.5 rounded-full bg-sky-500 text-white text-xs font-semibold">Normal</button>
+    <div class="flex flex-wrap items-center justify-center gap-2 pt-1 max-w-md">
+      <span class="text-[11px] uppercase tracking-wider text-emerald-300/80 font-semibold mr-1">Voice FX:</span>
+      <button type="button" data-fx="none" onclick="setVoiceFx('none')" class="fx-btn px-3 py-1.5 rounded-full bg-emerald-500 text-slate-950 text-xs font-semibold">Normal</button>
+      <button type="button" data-fx="military_radio" onclick="setVoiceFx('military_radio')" class="fx-btn px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Military Radio</button>
+      <button type="button" data-fx="deep_command" onclick="setVoiceFx('deep_command')" class="fx-btn px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Deep Command</button>
+      <button type="button" data-fx="military_voice" onclick="setVoiceFx('military_voice')" class="fx-btn px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Military Voice</button>
       <button type="button" data-fx="deep" onclick="setVoiceFx('deep')" class="fx-btn px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Deep</button>
       <button type="button" data-fx="warm" onclick="setVoiceFx('warm')" class="fx-btn px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Warm</button>
       <button type="button" data-fx="bright" onclick="setVoiceFx('bright')" class="fx-btn px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Bright</button>
@@ -626,6 +636,8 @@ async def serve_app():
     let fxShaper = null;
     let fxModOsc = null;
     let fxModGain = null;
+    let fxNoiseSource = null;
+    let fxNoiseGain = null;
 
     function makeDistortionCurve(amount) {{
       const samples = 44100;
@@ -638,13 +650,47 @@ async def serve_app():
       return curve;
     }}
 
+    function createStaticNoiseBuffer(ctx) {{
+      const length = ctx.sampleRate * 2;
+      const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {{
+        data[i] = Math.random() * 2 - 1;
+      }}
+      return buffer;
+    }}
+
     function applyVoiceFxNodes() {{
       if (!fxAudioCtx || !fxHighpass || !fxLowpass || !fxPeaking || !fxShaper || !fxModGain) return;
       const now = fxAudioCtx.currentTime;
       fxShaper.curve = null;
       fxModGain.gain.setTargetAtTime(0, now, 0.03);
+      if (fxNoiseGain) fxNoiseGain.gain.setTargetAtTime(0, now, 0.04);
 
-      if (voiceFxPreset === "deep") {{
+      if (voiceFxPreset === "military_radio") {{
+        fxHighpass.frequency.setTargetAtTime(420, now, 0.04);
+        fxLowpass.frequency.setTargetAtTime(2650, now, 0.04);
+        fxPeaking.type = "bandpass";
+        fxPeaking.frequency.setTargetAtTime(1450, now, 0.04);
+        fxPeaking.gain.setTargetAtTime(6.5, now, 0.04);
+        fxShaper.curve = makeDistortionCurve(42);
+        if (fxNoiseGain) fxNoiseGain.gain.setTargetAtTime(0.045, now, 0.05);
+      }} else if (voiceFxPreset === "deep_command") {{
+        fxHighpass.frequency.setTargetAtTime(55, now, 0.04);
+        fxLowpass.frequency.setTargetAtTime(2100, now, 0.04);
+        fxPeaking.type = "lowshelf";
+        fxPeaking.frequency.setTargetAtTime(190, now, 0.04);
+        fxPeaking.gain.setTargetAtTime(9.5, now, 0.04);
+        fxShaper.curve = makeDistortionCurve(14);
+      }} else if (voiceFxPreset === "military_voice") {{
+        fxHighpass.frequency.setTargetAtTime(280, now, 0.04);
+        fxLowpass.frequency.setTargetAtTime(3600, now, 0.04);
+        fxPeaking.type = "peaking";
+        fxPeaking.frequency.setTargetAtTime(1850, now, 0.04);
+        fxPeaking.gain.setTargetAtTime(5.0, now, 0.04);
+        fxShaper.curve = makeDistortionCurve(10);
+        if (fxNoiseGain) fxNoiseGain.gain.setTargetAtTime(0.012, now, 0.05);
+      }} else if (voiceFxPreset === "deep") {{
         fxHighpass.frequency.setTargetAtTime(65, now, 0.04);
         fxLowpass.frequency.setTargetAtTime(2400, now, 0.04);
         fxPeaking.type = "lowshelf";
@@ -684,7 +730,7 @@ async def serve_app():
       document.querySelectorAll(".fx-btn").forEach((btn) => {{
         const active = btn.getAttribute("data-fx") === preset;
         btn.className = active
-          ? "fx-btn px-3 py-1.5 rounded-full bg-sky-500 text-white text-xs font-semibold"
+          ? "fx-btn px-3 py-1.5 rounded-full bg-emerald-500 text-slate-950 text-xs font-semibold"
           : "fx-btn px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium";
       }});
       applyVoiceFxNodes();
@@ -723,6 +769,19 @@ async def serve_app():
       fxModGain.connect(modTarget.gain);
       fxModOsc.start();
 
+      // Subtle tactical radio static bed
+      fxNoiseSource = ctx.createBufferSource();
+      fxNoiseSource.buffer = createStaticNoiseBuffer(ctx);
+      fxNoiseSource.loop = true;
+      const noiseFilter = ctx.createBiquadFilter();
+      noiseFilter.type = "bandpass";
+      noiseFilter.frequency.value = 1700;
+      fxNoiseGain = ctx.createGain();
+      fxNoiseGain.gain.value = 0;
+      fxNoiseSource.connect(noiseFilter);
+      noiseFilter.connect(fxNoiseGain);
+      fxNoiseSource.start();
+
       fxDest = ctx.createMediaStreamDestination();
       source.connect(fxHighpass);
       fxHighpass.connect(fxPeaking);
@@ -730,6 +789,7 @@ async def serve_app():
       fxLowpass.connect(fxShaper);
       fxShaper.connect(modTarget);
       modTarget.connect(fxDest);
+      fxNoiseGain.connect(fxDest);
       applyVoiceFxNodes();
 
       return fxDest.stream;
@@ -747,9 +807,11 @@ async def serve_app():
 
     function cleanupVoiceFx() {{
       try {{ if (fxModOsc) fxModOsc.stop(); }} catch (e) {{}}
+      try {{ if (fxNoiseSource) fxNoiseSource.stop(); }} catch (e) {{}}
       try {{ if (fxRawStream) fxRawStream.getTracks().forEach((t) => t.stop()); }} catch (e) {{}}
       try {{ if (fxAudioCtx) fxAudioCtx.close(); }} catch (e) {{}}
       fxModOsc = null;
+      fxNoiseSource = null;
       fxRawStream = null;
       fxAudioCtx = null;
       fxDest = null;
