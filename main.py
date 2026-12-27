@@ -1,5 +1,4 @@
 import os
-import json
 import secrets
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any
@@ -13,19 +12,12 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# ---------------------------------------------------------------------------
-# Configuration & Environment Variables
-# ---------------------------------------------------------------------------
 TELNYX_API_KEY = os.getenv("TELNYX_API_KEY", "").strip()
 TELNYX_CONNECTION_ID = os.getenv("TELNYX_CONNECTION_ID", "").strip()
 TELNYX_CREDENTIAL_CONNECTION_ID = os.getenv("TELNYX_CREDENTIAL_CONNECTION_ID", "").strip()
 TELNYX_FROM_NUMBER = os.getenv("TELNYX_FROM_NUMBER", "+12024577154").strip()
 APP_PIN = os.getenv("APP_PIN", "1524").strip() or "1524"
-PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
 
-# ---------------------------------------------------------------------------
-# In-memory State (backed safely for fast Render restarts)
-# ---------------------------------------------------------------------------
 ACTIVE_TOKENS = set()
 SETTINGS_STATE: Dict[str, Any] = {
     "dnd": False,
@@ -47,9 +39,6 @@ PORTAL_STATE: Dict[str, Any] = {
     ],
 }
 
-# ---------------------------------------------------------------------------
-# FastAPI App Setup
-# ---------------------------------------------------------------------------
 app = FastAPI(title="Virtual Number & Portal")
 
 app.add_middleware(
@@ -61,9 +50,6 @@ app.add_middleware(
 )
 
 
-# ---------------------------------------------------------------------------
-# Auth Helper
-# ---------------------------------------------------------------------------
 def verify_auth(authorization: Optional[str] = Header(default=None)) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Unauthorized")
@@ -73,9 +59,6 @@ def verify_auth(authorization: Optional[str] = Header(default=None)) -> str:
     return token
 
 
-# ---------------------------------------------------------------------------
-# Pydantic Models
-# ---------------------------------------------------------------------------
 class LoginRequest(BaseModel):
     pin: str
 
@@ -114,9 +97,6 @@ class PortalCodeRequest(BaseModel):
     access_code: str
 
 
-# ---------------------------------------------------------------------------
-# Health & Auth Endpoints
-# ---------------------------------------------------------------------------
 @app.get("/health")
 async def health():
     return {
@@ -138,9 +118,6 @@ async def login(req: LoginRequest):
     return {"token": token}
 
 
-# ---------------------------------------------------------------------------
-# Telnyx WebRTC Token Endpoint (Auto-creates credential from SIP Connection ID)
-# ---------------------------------------------------------------------------
 @app.get("/api/telnyx/webrtc-token")
 async def get_webrtc_token(_: str = Depends(verify_auth)):
     if not TELNYX_API_KEY or not TELNYX_CREDENTIAL_CONNECTION_ID:
@@ -156,7 +133,6 @@ async def get_webrtc_token(_: str = Depends(verify_auth)):
 
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
-            # 1) Try directly as a Telephony Credential ID (UUID)
             resp = await client.post(
                 f"https://api.telnyx.com/v2/telephony_credentials/{TELNYX_CREDENTIAL_CONNECTION_ID}/token",
                 headers=headers,
@@ -164,7 +140,6 @@ async def get_webrtc_token(_: str = Depends(verify_auth)):
             if resp.status_code < 400 and resp.text.strip():
                 return {"token": resp.text.strip()}
 
-            # 2) Otherwise treat it as a SIP Connection ID and create a credential on demand
             cred_resp = await client.post(
                 "https://api.telnyx.com/v2/telephony_credentials",
                 headers=headers,
@@ -178,20 +153,14 @@ async def get_webrtc_token(_: str = Depends(verify_auth)):
 
             cred_id = cred_resp.json().get("data", {}).get("id")
             if not cred_id:
-                raise HTTPException(
-                    status_code=500,
-                    detail="Telnyx did not return a credential ID.",
-                )
+                raise HTTPException(status_code=500, detail="Telnyx did not return a credential ID.")
 
             tok_resp = await client.post(
                 f"https://api.telnyx.com/v2/telephony_credentials/{cred_id}/token",
                 headers=headers,
             )
             if tok_resp.status_code >= 400:
-                raise HTTPException(
-                    status_code=tok_resp.status_code,
-                    detail=f"Telnyx token error: {tok_resp.text}",
-                )
+                raise HTTPException(status_code=tok_resp.status_code, detail=f"Telnyx token error: {tok_resp.text}")
 
             return {"token": tok_resp.text.strip()}
     except HTTPException:
@@ -200,9 +169,6 @@ async def get_webrtc_token(_: str = Depends(verify_auth)):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# ---------------------------------------------------------------------------
-# Settings Endpoints
-# ---------------------------------------------------------------------------
 @app.get("/api/settings")
 async def get_settings(_: str = Depends(verify_auth)):
     return {
@@ -227,9 +193,6 @@ async def save_settings(req: SettingsRequest, _: str = Depends(verify_auth)):
     }
 
 
-# ---------------------------------------------------------------------------
-# Messages (SMS) Endpoints
-# ---------------------------------------------------------------------------
 @app.get("/api/messages")
 async def list_messages(_: str = Depends(verify_auth)):
     return {"messages": MESSAGES_LOG[-500:]}
@@ -248,11 +211,7 @@ async def send_sms(req: SendSmsRequest, _: str = Depends(verify_auth)):
         "Authorization": f"Bearer {TELNYX_API_KEY}",
         "Content-Type": "application/json",
     }
-    payload = {
-        "from": TELNYX_FROM_NUMBER,
-        "to": to_num,
-        "text": body,
-    }
+    payload = {"from": TELNYX_FROM_NUMBER, "to": to_num, "text": body}
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post("https://api.telnyx.com/v2/messages", headers=headers, json=payload)
@@ -275,9 +234,6 @@ async def send_sms(req: SendSmsRequest, _: str = Depends(verify_auth)):
     return {"status": "sent", "message": entry}
 
 
-# ---------------------------------------------------------------------------
-# Calls Endpoints (Call Control API Fallback + History)
-# ---------------------------------------------------------------------------
 @app.get("/api/calls")
 async def list_calls(_: str = Depends(verify_auth)):
     return {"calls": CALLS_LOG[-200:]}
@@ -301,11 +257,7 @@ async def place_outbound_call(req: OutboundCallRequest, _: str = Depends(verify_
         "Authorization": f"Bearer {TELNYX_API_KEY}",
         "Content-Type": "application/json",
     }
-    payload = {
-        "connection_id": TELNYX_CONNECTION_ID,
-        "to": to_num,
-        "from": TELNYX_FROM_NUMBER,
-    }
+    payload = {"connection_id": TELNYX_CONNECTION_ID, "to": to_num, "from": TELNYX_FROM_NUMBER}
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post("https://api.telnyx.com/v2/calls", headers=headers, json=payload)
@@ -335,10 +287,7 @@ async def place_outbound_call(req: OutboundCallRequest, _: str = Depends(verify_
 async def answer_call(req: CallActionRequest, _: str = Depends(verify_auth)):
     if not TELNYX_API_KEY:
         raise HTTPException(status_code=400, detail="TELNYX_API_KEY missing.")
-    headers = {
-        "Authorization": f"Bearer {TELNYX_API_KEY}",
-        "Content-Type": "application/json",
-    }
+    headers = {"Authorization": f"Bearer {TELNYX_API_KEY}", "Content-Type": "application/json"}
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(
@@ -358,10 +307,7 @@ async def answer_call(req: CallActionRequest, _: str = Depends(verify_auth)):
 async def hangup_call(req: CallActionRequest, _: str = Depends(verify_auth)):
     if not TELNYX_API_KEY:
         raise HTTPException(status_code=400, detail="TELNYX_API_KEY missing.")
-    headers = {
-        "Authorization": f"Bearer {TELNYX_API_KEY}",
-        "Content-Type": "application/json",
-    }
+    headers = {"Authorization": f"Bearer {TELNYX_API_KEY}", "Content-Type": "application/json"}
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(
@@ -377,9 +323,6 @@ async def hangup_call(req: CallActionRequest, _: str = Depends(verify_auth)):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# ---------------------------------------------------------------------------
-# Telnyx Webhook Receiver (Voice + SMS)
-# ---------------------------------------------------------------------------
 @app.post("/webhooks/telnyx")
 async def telnyx_webhook(request: Request):
     try:
@@ -404,7 +347,6 @@ async def telnyx_webhook(request: Request):
             "body": text,
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
-
     elif event_type == "call.initiated":
         ccid = payload.get("call_control_id", "")
         direction = payload.get("direction", "incoming")
@@ -420,13 +362,11 @@ async def telnyx_webhook(request: Request):
                 "status": "ringing",
                 "created_at": datetime.now(timezone.utc).isoformat(),
             })
-
     elif event_type == "call.answered":
         ccid = payload.get("call_control_id", "")
         for c in CALLS_LOG:
             if c.get("call_control_id") == ccid:
                 c["status"] = "answered"
-
     elif event_type == "call.hangup":
         ccid = payload.get("call_control_id", "")
         for c in CALLS_LOG:
@@ -436,9 +376,6 @@ async def telnyx_webhook(request: Request):
     return JSONResponse({"status": "ok"})
 
 
-# ---------------------------------------------------------------------------
-# Client Portal State Endpoints
-# ---------------------------------------------------------------------------
 @app.get("/api/portal/state")
 async def get_portal_state():
     return PORTAL_STATE
@@ -446,11 +383,7 @@ async def get_portal_state():
 
 @app.post("/api/portal/messages")
 async def add_portal_message(req: PortalMessageRequest):
-    entry = {
-        "sender": req.sender,
-        "body": req.body,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
+    entry = {"sender": req.sender, "body": req.body, "created_at": datetime.now(timezone.utc).isoformat()}
     PORTAL_STATE["messages"].append(entry)
     return {"status": "ok", "message": entry}
 
@@ -467,9 +400,6 @@ async def update_portal_code(req: PortalCodeRequest, _: str = Depends(verify_aut
     return {"status": "ok", "access_code": PORTAL_STATE["access_code"]}
 
 
-# ---------------------------------------------------------------------------
-# Web App UI (Virtual Number + WebRTC + Interactive Lock Pad)
-# ---------------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
 async def serve_app():
     html = f"""<!DOCTYPE html>
@@ -513,9 +443,7 @@ async def serve_app():
   </script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-    body {{
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-    }}
+    body {{ font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }}
     .ambient-bg {{
       background:
         radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.16), transparent 36%),
@@ -532,27 +460,16 @@ async def serve_app():
 </head>
 <body class="ambient-bg text-slate-100 min-h-screen flex flex-col">
 
-  <!-- PIN Lock Screen with Interactive On-Screen Keypad -->
   <div id="lockScreen" class="fixed inset-0 z-50 ambient-bg flex items-center justify-center p-4">
     <div class="w-full max-w-xs glass border border-blue-400/25 rounded-[2rem] p-6 shadow-2xl space-y-5 text-center">
       <div class="space-y-1">
-        <div class="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center font-bold text-white text-sm shadow-lg">
-          VN
-        </div>
+        <div class="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center font-bold text-white text-sm shadow-lg">VN</div>
         <h2 class="text-lg font-bold text-white">Virtual Number</h2>
         <p class="text-xs text-slate-400">Enter your PIN to unlock</p>
       </div>
-
       <form onsubmit="unlockApp(event)" class="space-y-4">
-        <input
-          id="pinInput"
-          type="password"
-          inputmode="numeric"
-          placeholder="••••"
-          class="w-full text-center tracking-[0.5em] text-2xl font-bold rounded-2xl bg-slate-950/75 border border-blue-400/25 py-3 text-white focus:outline-none focus:border-sky-400"
-        />
+        <input id="pinInput" type="password" inputmode="numeric" placeholder="••••" class="w-full text-center tracking-[0.5em] text-2xl font-bold rounded-2xl bg-slate-950/75 border border-blue-400/25 py-3 text-white focus:outline-none focus:border-sky-400" />
         <p id="pinError" class="text-xs text-rose-400 hidden">Incorrect PIN. Try again.</p>
-
         <div class="grid grid-cols-3 gap-2.5">
           <button type="button" onclick="pinTap('1')" class="py-3 rounded-2xl bg-slate-900/80 hover:bg-slate-800 border border-white/10 text-lg font-semibold text-white">1</button>
           <button type="button" onclick="pinTap('2')" class="py-3 rounded-2xl bg-slate-900/80 hover:bg-slate-800 border border-white/10 text-lg font-semibold text-white">2</button>
@@ -567,15 +484,11 @@ async def serve_app():
           <button type="button" onclick="pinTap('0')" class="py-3 rounded-2xl bg-slate-900/80 hover:bg-slate-800 border border-white/10 text-lg font-semibold text-white">0</button>
           <button type="button" onclick="pinBackspace()" class="py-3 rounded-2xl bg-slate-900/80 hover:bg-slate-800 border border-white/10 text-sm font-semibold text-slate-300">⌫</button>
         </div>
-
-        <button type="submit" class="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-semibold text-white shadow-lg">
-          Unlock
-        </button>
+        <button type="submit" class="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-semibold text-white shadow-lg">Unlock</button>
       </form>
     </div>
   </div>
 
-  <!-- Header -->
   <header class="border-b border-white/10 glass px-4 py-3 flex items-center justify-between gap-2 sticky top-0 z-20">
     <div class="flex items-center gap-3 min-w-0">
       <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center font-bold text-white text-xs shrink-0">VN</div>
@@ -592,10 +505,7 @@ async def serve_app():
     </div>
   </header>
 
-  <!-- Main Workspace -->
   <main class="flex-1 w-full max-w-3xl mx-auto p-4 space-y-5">
-
-    <!-- Dialer Tab -->
     <section id="view-dialer" class="space-y-4">
       <div class="glass border border-blue-400/20 rounded-3xl p-5 space-y-4">
         <input id="dialInput" type="text" placeholder="+12025550199" class="w-full text-center text-2xl font-bold tracking-wider rounded-2xl bg-slate-950/75 border border-blue-400/25 py-3 text-white focus:outline-none focus:border-sky-400" />
@@ -614,13 +524,10 @@ async def serve_app():
           <button onclick="dialBackspace()" class="py-3 rounded-2xl bg-slate-900/80 border border-white/10 text-sm font-semibold text-slate-300">⌫</button>
         </div>
         <div class="flex justify-center">
-          <button onclick="placeCall()" class="px-10 py-3.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-bold text-white shadow-lg">
-            Call
-          </button>
+          <button onclick="placeCall()" class="px-10 py-3.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-bold text-white shadow-lg">Call</button>
         </div>
       </div>
 
-      <!-- Recent Calls -->
       <div class="glass border border-blue-400/20 rounded-3xl p-5 space-y-3">
         <div class="flex items-center justify-between">
           <h3 class="text-sm font-bold text-white">Recent Calls</h3>
@@ -630,7 +537,6 @@ async def serve_app():
       </div>
     </section>
 
-    <!-- Messages Tab -->
     <section id="view-messages" class="hidden space-y-4">
       <div class="glass border border-blue-400/20 rounded-3xl p-5 space-y-3">
         <h3 class="text-sm font-bold text-white">Send SMS</h3>
@@ -641,14 +547,12 @@ async def serve_app():
           <button onclick="sendSms()" class="px-5 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-xs font-semibold text-white">Send SMS</button>
         </div>
       </div>
-
       <div class="glass border border-blue-400/20 rounded-3xl p-5 space-y-3">
         <h3 class="text-sm font-bold text-white">Message History</h3>
         <div id="messagesList" class="space-y-2 text-xs text-slate-300">No messages yet.</div>
       </div>
     </section>
 
-    <!-- Settings Tab -->
     <section id="view-settings" class="hidden space-y-4">
       <div class="glass border border-blue-400/20 rounded-3xl p-5 space-y-4">
         <h3 class="text-base font-bold text-white">Settings &amp; Security</h3>
@@ -677,10 +581,8 @@ async def serve_app():
         </div>
       </div>
     </section>
-
   </main>
 
-  <!-- Active Call Overlay -->
   <div id="callModal" class="hidden fixed inset-0 z-40 ambient-bg flex flex-col items-center justify-center p-6 text-center space-y-5">
     <div id="callBadge" class="px-4 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-bold uppercase tracking-widest">Calling...</div>
     <div id="callNumber" class="text-3xl font-extrabold text-white tracking-wider">+1</div>
@@ -698,29 +600,18 @@ async def serve_app():
     let authToken = localStorage.getItem("vn_auth_token") || "";
     let telnyxClient = null;
     let webrtcReady = false;
+    let webrtcInitDone = false;
     let activeWebRTCCall = null;
     let activeCallControlId = "";
     let ringInterval = null;
     let callTimerInterval = null;
     let callSeconds = 0;
 
-    function pinTap(d) {{
-      const inp = document.getElementById("pinInput");
-      if (inp.value.length < 8) inp.value += d;
-    }}
+    function pinTap(d) {{ const inp = document.getElementById("pinInput"); if (inp.value.length < 8) inp.value += d; }}
     function pinClear() {{ document.getElementById("pinInput").value = ""; }}
-    function pinBackspace() {{
-      const inp = document.getElementById("pinInput");
-      inp.value = inp.value.slice(0, -1);
-    }}
-
-    function dialTap(d) {{
-      document.getElementById("dialInput").value += d;
-    }}
-    function dialBackspace() {{
-      const inp = document.getElementById("dialInput");
-      inp.value = inp.value.slice(0, -1);
-    }}
+    function pinBackspace() {{ const inp = document.getElementById("pinInput"); inp.value = inp.value.slice(0, -1); }}
+    function dialTap(d) {{ document.getElementById("dialInput").value += d; }}
+    function dialBackspace() {{ const inp = document.getElementById("dialInput"); inp.value = inp.value.slice(0, -1); }}
 
     function switchTab(tab) {{
       ["dialer", "messages", "settings"].forEach((t) => {{
@@ -754,10 +645,7 @@ async def serve_app():
           headers: {{ "Content-Type": "application/json" }},
           body: JSON.stringify({{ pin }}),
         }});
-        if (!res.ok) {{
-          err.classList.remove("hidden");
-          return;
-        }}
+        if (!res.ok) {{ err.classList.remove("hidden"); return; }}
         const data = await res.json();
         authToken = data.token;
         localStorage.setItem("vn_auth_token", authToken);
@@ -765,9 +653,7 @@ async def serve_app():
         document.getElementById("pinInput").value = "";
         document.getElementById("lockScreen").classList.add("hidden");
         await initAfterUnlock();
-      }} catch (ex) {{
-        err.classList.remove("hidden");
-      }}
+      }} catch (ex) {{ err.classList.remove("hidden"); }}
     }}
 
     function lockApp() {{
@@ -783,6 +669,8 @@ async def serve_app():
     }}
 
     async function initWebRTC() {{
+      if (webrtcInitDone) return;
+      webrtcInitDone = true;
       const badge = document.getElementById("webrtcBadge");
       try {{
         const res = await apiFetch("/api/telnyx/webrtc-token");
@@ -792,26 +680,28 @@ async def serve_app():
           return;
         }}
         const data = await res.json();
-        if (window.__telnyxSdkReady) {{
-          await window.__telnyxSdkReady;
-        }}
+        if (window.__telnyxSdkReady) await window.__telnyxSdkReady;
         const RTC = (window.TelnyxWebRTC && window.TelnyxWebRTC.TelnyxRTC) || window.TelnyxRTC;
         if (!data.token || !RTC) {{
           badge.textContent = "Bridge mode (SDK missing)";
           return;
         }}
-        telnyxClient = new RTC({{ login_token: data.token }});
+        telnyxClient = new RTC({{
+          login_token: data.token,
+          host: "wss://rtc.telnyx.com",
+        }});
         telnyxClient.remoteElement = "remoteAudio";
         telnyxClient.on("telnyx.ready", () => {{
           webrtcReady = true;
           badge.textContent = "WebRTC Ready (laptop audio)";
           badge.className = "text-[11px] text-emerald-400 truncate";
-          console.log("[WebRTC] Connected and ready for two-way laptop audio.");
         }});
         telnyxClient.on("telnyx.error", (err) => {{
           console.warn("[WebRTC] Error:", err);
-          badge.textContent = "WebRTC error (fallback active)";
-          badge.className = "text-[11px] text-amber-300 truncate";
+          if (!webrtcReady) {{
+            badge.textContent = "Bridge mode (WebRTC socket blocked)";
+            badge.className = "text-[11px] text-amber-300 truncate";
+          }}
         }});
         telnyxClient.on("telnyx.notification", (notif) => {{
           if (notif.type === "callUpdate" && notif.call) {{
@@ -853,10 +743,7 @@ async def serve_app():
     }}
 
     function stopRingTone() {{
-      if (ringInterval) {{
-        clearInterval(ringInterval);
-        ringInterval = null;
-      }}
+      if (ringInterval) {{ clearInterval(ringInterval); ringInterval = null; }}
     }}
 
     function startConnectedTimer() {{
@@ -887,10 +774,7 @@ async def serve_app():
 
     function closeCallModal() {{
       stopRingTone();
-      if (callTimerInterval) {{
-        clearInterval(callTimerInterval);
-        callTimerInterval = null;
-      }}
+      if (callTimerInterval) {{ clearInterval(callTimerInterval); callTimerInterval = null; }}
       activeWebRTCCall = null;
       activeCallControlId = "";
       document.getElementById("callModal").classList.add("hidden");
@@ -899,7 +783,7 @@ async def serve_app():
     }}
 
     async function placeCall() {{
-      let num = document.getElementById("dialInput").value.trim();
+      const num = document.getElementById("dialInput").value.trim();
       if (!num) return;
       if (webrtcReady && telnyxClient) {{
         startRingingUI(num, "", true, false);
@@ -945,9 +829,7 @@ async def serve_app():
 
     async function hangupActiveCall() {{
       stopRingTone();
-      if (activeWebRTCCall) {{
-        try {{ activeWebRTCCall.hangup(); }} catch (e) {{}}
-      }}
+      if (activeWebRTCCall) {{ try {{ activeWebRTCCall.hangup(); }} catch (e) {{}} }}
       if (activeCallControlId) {{
         await apiFetch("/api/calls/hangup", {{
           method: "POST",
@@ -994,11 +876,7 @@ async def serve_app():
       const to = document.getElementById("smsTo").value.trim();
       const body = document.getElementById("smsBody").value.trim();
       const fb = document.getElementById("smsFeedback");
-      if (!to || !body) {{
-        fb.textContent = "Enter number & message.";
-        fb.className = "text-xs text-rose-400";
-        return;
-      }}
+      if (!to || !body) {{ fb.textContent = "Enter number & message."; fb.className = "text-xs text-rose-400"; return; }}
       fb.textContent = "Sending...";
       const res = await apiFetch("/api/messages/send", {{
         method: "POST",
@@ -1025,10 +903,7 @@ async def serve_app():
     async function pollAllAlerts() {{
       if (!authToken) return;
       try {{
-        const [mRes, cRes] = await Promise.all([
-          apiFetch("/api/messages"),
-          apiFetch("/api/calls"),
-        ]);
+        const [mRes, cRes] = await Promise.all([apiFetch("/api/messages"), apiFetch("/api/calls")]);
         if (mRes.ok) {{
           const mData = await mRes.json();
           const msgs = (mData.messages || []).slice().reverse();
