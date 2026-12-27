@@ -479,7 +479,38 @@ async def serve_app():
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Virtual Number &amp; Portal</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@telnyx/webrtc@2.11.4/lib/bundle.js"></script>
+  <script>
+    (function loadTelnyxSDK() {{
+      const urls = [
+        "https://cdn.jsdelivr.net/npm/@telnyx/webrtc@2.11.4/lib/bundle.js",
+        "https://unpkg.com/@telnyx/webrtc@2.11.4/lib/bundle.js",
+        "https://cdn.jsdelivr.net/npm/@telnyx/webrtc/lib/bundle.js"
+      ];
+      window.__telnyxSdkReady = new Promise((resolve) => {{
+        let idx = 0;
+        function tryNext() {{
+          if (window.TelnyxWebRTC || window.TelnyxRTC) {{
+            resolve(true);
+            return;
+          }}
+          if (idx >= urls.length) {{
+            resolve(false);
+            return;
+          }}
+          const s = document.createElement("script");
+          s.src = urls[idx++];
+          s.async = true;
+          s.onload = () => setTimeout(() => {{
+            if (window.TelnyxWebRTC || window.TelnyxRTC) resolve(true);
+            else tryNext();
+          }}, 150);
+          s.onerror = tryNext;
+          document.head.appendChild(s);
+        }}
+        tryNext();
+      }});
+    }})();
+  </script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
     body {{
@@ -761,6 +792,9 @@ async def serve_app():
           return;
         }}
         const data = await res.json();
+        if (window.__telnyxSdkReady) {{
+          await window.__telnyxSdkReady;
+        }}
         const RTC = (window.TelnyxWebRTC && window.TelnyxWebRTC.TelnyxRTC) || window.TelnyxRTC;
         if (!data.token || !RTC) {{
           badge.textContent = "Bridge mode (SDK missing)";
