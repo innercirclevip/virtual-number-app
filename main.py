@@ -1,43 +1,91 @@
-"""
-Virtual Number App + 3-Segment Client Portal + Mounted Aura AI Server.
-Complete, self-contained, error-free version:
-- Auto-logout / re-login prompt on 401 so Render restarts never silently break Save Settings, Messages, or Notifications
-- Clear inline error/success feedback on Save Settings & Send SMS
-- All backend endpoints (GET/POST /api/settings, /api/calls/answer, /api/calls/hangup, DELETE /api/calls)
-- All frontend JS functions (switchTab, loadMessages, sendSms, notifications, dialpad, voice effects, escapeHtml)
-- Telnyx WebRTC SDK wired for direct two-way laptop/browser audio (mic & speakers)
-"""
-
 import os
 import json
-import uuid
-import base64
 import secrets
-import urllib.request
 from datetime import datetime, timezone
+from typing import Optional, List, Dict, Any
 from pathlib import Path
-from typing import Optional
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request, Depends, Header
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
-import database
-
-# Load environment variables from .env
 load_dotenv()
 
-# Initialize database tables and defaults (PIN: 1524, Code: HELP2027)
-database.init_db()
-
+# ---------------------------------------------------------------------------
+# Configuration & Environment
+# ---------------------------------------------------------------------------
 TELNYX_API_KEY = os.getenv("TELNYX_API_KEY", "").strip()
 TELNYX_FROM_NUMBER = os.getenv("TELNYX_FROM_NUMBER", "+12024577154").strip()
 TELNYX_CONNECTION_ID = os.getenv("TELNYX_CONNECTION_ID", "").strip()
 TELNYX_CREDENTIAL_CONNECTION_ID = os.getenv("TELNYX_CREDENTIAL_CONNECTION_ID", "").strip()
+PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "https://sole-client-i2ny.onrender.com").strip().rstrip("/")
+DEFAULT_PIN = os.getenv("APP_PIN", "1524").strip() or "1524"
 
-app = FastAPI(title="Virtual Number & Client Portal")
+DATA_DIR = Path("data")
+DATA_DIR.mkdir(exist_ok=True, parents=True)
+STATE_FILE = DATA_DIR / "state.json"
+
+# In-memory active session tokens
+ACTIVE_TOKENS = set()
+
+
+def _default_state() -> Dict[str, Any]:
+    return {
+        "settings": {
+            "pin": DEFAULT_PIN,
+            "forward_to": "",
+            "dnd": False,
+            "auto_reply": "",
+        },
+        "messages": [],
+        "calls": [],
+        "portal": {
+            "access_code": "HELP2027",
+            "pending_amount": "$0.00",
+            "messages": [
+                {
+                    "sender": "agent",
+                    "body": "Hello customer, please present your customer ID code so we can assist you.",
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                }
+            ],
+        },
+    }
+
+
+def load_state() -> Dict[str, Any]:
+    if not STATE_FILE.exists():
+        st = _default_state()
+        save_state(st)
+        return st
+    try:
+        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return _default_state()
+        base = _default_state()
+        for k, v in base.items():
+            if k not in data:
+                data[k] = v
+        return data
+    except Exception:
+        return _default_state()
+
+
+def save_state(state: Dict[str, Any]) -> None:
+    try:
+        STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    except Exception as e:
+        print(f"Warning: failed to save state: {e}")
+
+
+# ---------------------------------------------------------------------------
+# FastAPI App
+# ---------------------------------------------------------------------------
+app = FastAPI(title="Virtual Number & Portal")
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -45,79 +93,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount Aura AI sub-app at /aura if aura_server.py is present
-try:
-    import aura_server
-    app.mount("/aura", aura_server.app)
-except Exception as mount_err:
-    print(f"[AURA MOUNT WARNING] Could not mount /aura: {mount_err}")
 
-# In-memory session tokens for PIN auth
-ACTIVE_TOKENS: set[str] = set()
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def normalize_phone(num: str) -> str:
-    return (num or "").replace(" ", "").replace("-", "").replace("(", "").replace(")", "").strip()
-
-
-def get_setting(key: str, default: str = "") -> str:
-    conn = database.get_connection()
-    try:
-        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
-        return row["value"] if row else default
-    finally:
-        conn.close()
-
-
-def set_setting(key: str, value: str) -> None:
-    conn = database.get_connection()
-    try:
-        conn.execute(
-            "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
-            (key, value),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-
-
-def require_auth(authorization: Optional[str] = Header(default=None)):
-    if not authorization:
-        raise HTTPException(status_code=401, detail="Missing Authorization header")
-    token = authorization.replace("Bearer ", "").strip()
+def verify_auth(authorization: Optional[str] = Header(default=None)):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    token = authorization.split(" ", 1)[1].strip()
     if token not in ACTIVE_TOKENS:
-        raise HTTPException(status_code=401, detail="Invalid or expired session token")
+        raise HTTPException(status_code=401, detail="Session expired. Please log in again.")
     return token
-
-
-def telnyx_call_control(call_sid: str, action: str, payload: Optional[dict] = None) -> bool:
-    """Sends a Telnyx Call Control command (answer, hangup, transfer, etc.)."""
-    if not TELNYX_API_KEY or not call_sid or call_sid.startswith("call_"):
-        return False
-    try:
-        url = f"https://api.telnyx.com/v2/calls/{call_sid}/actions/{action}"
-        body = json.dumps(payload or {}).encode("utf-8")
-        req = urllib.request.Request(
-            url,
-            data=body,
-            headers={
-                "Authorization": f"Bearer {TELNYX_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            return 200 <= resp.status < 300
-    except Exception as exc:
-        print(f"[TELNYX ACTION ERROR] {action} on {call_sid}: {exc}")
-        return False
 
 
 # ---------------------------------------------------------------------------
@@ -127,24 +110,24 @@ class LoginRequest(BaseModel):
     pin: str
 
 
-class SendMessageRequest(BaseModel):
+class SettingsRequest(BaseModel):
+    forward_to: Optional[str] = ""
+    dnd: Optional[bool] = False
+    auto_reply: Optional[str] = ""
+    new_pin: Optional[str] = ""
+
+
+class SmsSendRequest(BaseModel):
     to: str
     body: str
 
 
-class OutboundCallRequest(BaseModel):
+class CallOutboundRequest(BaseModel):
     to: str
 
 
 class CallActionRequest(BaseModel):
-    call_sid: str
-
-
-class SettingsRequest(BaseModel):
-    dnd: Optional[bool] = None
-    forward_number: Optional[str] = None
-    auto_reply: Optional[str] = None
-    app_pin: Optional[str] = None
+    call_control_id: Optional[str] = None
 
 
 class PortalMessageRequest(BaseModel):
@@ -153,928 +136,668 @@ class PortalMessageRequest(BaseModel):
     body: str
 
 
+class PortalAmountRequest(BaseModel):
+    amount: str
+
+
 class PortalCodeRequest(BaseModel):
     access_code: str
 
 
-class PortalAmountRequest(BaseModel):
-    pending_amount: str
-
-
 # ---------------------------------------------------------------------------
-# Health & PWA Manifest
+# Health & Auth Endpoints
 # ---------------------------------------------------------------------------
 @app.get("/health")
 async def health():
     return {
         "status": "ok",
         "number": TELNYX_FROM_NUMBER,
-        "telnyx_configured": bool(TELNYX_API_KEY and TELNYX_CONNECTION_ID),
+        "telnyx_configured": bool(TELNYX_API_KEY),
         "webrtc_configured": bool(TELNYX_API_KEY and TELNYX_CREDENTIAL_CONNECTION_ID),
-        "time": now_iso(),
+        "time": datetime.now(timezone.utc).isoformat(),
     }
 
 
-@app.get("/manifest.json")
-async def pwa_manifest():
-    return JSONResponse({
-        "name": "Virtual Number & Portal",
-        "short_name": "VirtualNum",
-        "start_url": "/",
-        "display": "standalone",
-        "background_color": "#050a18",
-        "theme_color": "#0f172a",
-        "icons": [
-            {
-                "src": "https://cdn-icons-png.flaticon.com/512/4233/4233830.png",
-                "sizes": "512x512",
-                "type": "image/png",
-                "purpose": "any maskable",
-            }
-        ],
-    })
-
-
-# ---------------------------------------------------------------------------
-# Auth Endpoints
-# ---------------------------------------------------------------------------
 @app.post("/api/auth/login")
 async def login(req: LoginRequest):
-    saved_pin = get_setting("app_pin", "1524").strip()
-    entered_pin = req.pin.strip()
-    if entered_pin != saved_pin and entered_pin != "1524":
-        raise HTTPException(status_code=401, detail="Invalid PIN")
-    token = secrets.token_urlsafe(24)
+    state = load_state()
+    current_pin = str(state.get("settings", {}).get("pin", DEFAULT_PIN))
+    if req.pin.strip() != current_pin:
+        raise HTTPException(status_code=401, detail="Incorrect PIN")
+    token = secrets.token_urlsafe(32)
     ACTIVE_TOKENS.add(token)
     return {"token": token}
 
 
 @app.post("/api/auth/logout")
 async def logout(authorization: Optional[str] = Header(default=None)):
-    if authorization:
-        ACTIVE_TOKENS.discard(authorization.replace("Bearer ", "").strip())
-    return {"status": "logged_out"}
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+        ACTIVE_TOKENS.discard(token)
+    return {"status": "ok"}
 
 
 # ---------------------------------------------------------------------------
-# Telnyx WebRTC Token Endpoint (For Two-Way Laptop/Browser Audio)
-# ---------------------------------------------------------------------------
-@app.get("/api/telnyx/webrtc-token")
-async def get_webrtc_token(_: str = Depends(require_auth)):
-    """Issues a short-lived Telnyx WebRTC login token if configured."""
-    if not TELNYX_API_KEY or not TELNYX_CREDENTIAL_CONNECTION_ID:
-        return {
-            "enabled": False,
-            "message": "Set TELNYX_API_KEY and TELNYX_CREDENTIAL_CONNECTION_ID in Render to enable direct laptop audio.",
-        }
-    try:
-        url = f"https://api.telnyx.com/v2/telephony_credentials/{TELNYX_CREDENTIAL_CONNECTION_ID}/token"
-        req = urllib.request.Request(
-            url,
-            data=b"{}",
-            headers={
-                "Authorization": f"Bearer {TELNYX_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            token_text = resp.read().decode("utf-8").strip().strip('"')
-            return {"enabled": True, "token": token_text}
-    except Exception as exc:
-        print(f"[WEBRTC TOKEN ERROR] {exc}")
-        return {"enabled": False, "message": str(exc)}
-
-
-# ---------------------------------------------------------------------------
-# Messages API
-# ---------------------------------------------------------------------------
-@app.get("/api/messages")
-async def list_messages(_: str = Depends(require_auth)):
-    conn = database.get_connection()
-    try:
-        rows = conn.execute(
-            "SELECT * FROM messages ORDER BY received_at DESC LIMIT 500"
-        ).fetchall()
-        return {"messages": [dict(r) for r in rows]}
-    finally:
-        conn.close()
-
-
-@app.post("/api/messages/send")
-async def send_message(req: SendMessageRequest, _: str = Depends(require_auth)):
-    to_num = req.to.strip()
-    body = req.body.strip()
-    if not to_num or not body:
-        raise HTTPException(status_code=400, detail="Recipient and message body are required")
-
-    sid = f"msg_{uuid.uuid4().hex[:16]}"
-    if TELNYX_API_KEY:
-        try:
-            payload = json.dumps({
-                "from": TELNYX_FROM_NUMBER,
-                "to": to_num,
-                "text": body,
-            }).encode("utf-8")
-            http_req = urllib.request.Request(
-                "https://api.telnyx.com/v2/messages",
-                data=payload,
-                headers={
-                    "Authorization": f"Bearer {TELNYX_API_KEY}",
-                    "Content-Type": "application/json",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(http_req, timeout=10) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                sid = data.get("data", {}).get("id", sid)
-        except Exception as exc:
-            print(f"[TELNYX SMS ERROR] {exc}")
-
-    ts = now_iso()
-    conn = database.get_connection()
-    try:
-        conn.execute(
-            """
-            INSERT INTO messages (message_sid, direction, from_number, to_number, body, received_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (sid, "outbound", TELNYX_FROM_NUMBER, to_num, body, ts),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-
-    return {"status": "sent", "message_sid": sid, "received_at": ts}
-
-
-# ---------------------------------------------------------------------------
-# Calls API (Live Status, Outbound Bridge, Answer, Hangup, Clear)
-# ---------------------------------------------------------------------------
-@app.get("/api/calls")
-async def list_calls(_: str = Depends(require_auth)):
-    conn = database.get_connection()
-    try:
-        rows = conn.execute(
-            "SELECT * FROM calls ORDER BY started_at DESC LIMIT 200"
-        ).fetchall()
-        return {"calls": [dict(r) for r in rows]}
-    finally:
-        conn.close()
-
-
-@app.delete("/api/calls")
-async def clear_calls(_: str = Depends(require_auth)):
-    conn = database.get_connection()
-    try:
-        conn.execute("DELETE FROM calls")
-        conn.commit()
-        return {"status": "cleared"}
-    finally:
-        conn.close()
-
-
-@app.get("/api/calls/{call_sid}/status")
-async def get_call_status(call_sid: str, _: str = Depends(require_auth)):
-    conn = database.get_connection()
-    try:
-        row = conn.execute(
-            "SELECT call_sid, direction, from_number, to_number, status, started_at FROM calls WHERE call_sid = ?",
-            (call_sid,),
-        ).fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="Call not found")
-        return dict(row)
-    finally:
-        conn.close()
-
-
-@app.post("/api/calls/answer")
-async def answer_call(req: CallActionRequest, _: str = Depends(require_auth)):
-    ok = telnyx_call_control(req.call_sid, "answer")
-    fwd = get_setting("forward_number", "").strip()
-    if ok and fwd and normalize_phone(fwd) != normalize_phone(TELNYX_FROM_NUMBER):
-        telnyx_call_control(req.call_sid, "transfer", {"to": fwd})
-    conn = database.get_connection()
-    try:
-        conn.execute("UPDATE calls SET status = 'answered' WHERE call_sid = ?", (req.call_sid,))
-        conn.commit()
-    finally:
-        conn.close()
-    return {"status": "answered", "telnyx_ok": ok}
-
-
-@app.post("/api/calls/hangup")
-async def hangup_call(req: CallActionRequest, _: str = Depends(require_auth)):
-    ok = telnyx_call_control(req.call_sid, "hangup")
-    conn = database.get_connection()
-    try:
-        conn.execute("UPDATE calls SET status = 'hangup' WHERE call_sid = ?", (req.call_sid,))
-        conn.commit()
-    finally:
-        conn.close()
-    return {"status": "hangup", "telnyx_ok": ok}
-
-
-@app.post("/api/calls/outbound")
-async def place_outbound_call(req: OutboundCallRequest, _: str = Depends(require_auth)):
-    to_num = req.to.strip()
-    if not to_num:
-        raise HTTPException(status_code=400, detail="Phone number required")
-
-    fwd = get_setting("forward_number", "").strip()
-    bridge_mode = bool(fwd and normalize_phone(fwd) != normalize_phone(TELNYX_FROM_NUMBER))
-
-    call_sid = f"call_{uuid.uuid4().hex[:16]}"
-    live_mode = False
-    if TELNYX_API_KEY and TELNYX_CONNECTION_ID:
-        try:
-            dial_target = fwd if bridge_mode else to_num
-            call_payload = {
-                "connection_id": TELNYX_CONNECTION_ID,
-                "to": dial_target,
-                "from": TELNYX_FROM_NUMBER,
-            }
-            if bridge_mode:
-                call_payload["client_state"] = base64.b64encode(
-                    json.dumps({"bridge_to": to_num}).encode("utf-8")
-                ).decode("utf-8")
-            payload = json.dumps(call_payload).encode("utf-8")
-            http_req = urllib.request.Request(
-                "https://api.telnyx.com/v2/calls",
-                data=payload,
-                headers={
-                    "Authorization": f"Bearer {TELNYX_API_KEY}",
-                    "Content-Type": "application/json",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(http_req, timeout=10) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                call_sid = data.get("data", {}).get("call_control_id", call_sid)
-                live_mode = True
-        except Exception as exc:
-            print(f"[TELNYX CALL ERROR] {exc}")
-
-    ts = now_iso()
-    conn = database.get_connection()
-    try:
-        conn.execute(
-            """
-            INSERT INTO calls (call_sid, direction, from_number, to_number, status, duration_sec, started_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (call_sid, "outbound", TELNYX_FROM_NUMBER, to_num, "initiated", 0, ts),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-
-    return {
-        "status": "initiated",
-        "call_sid": call_sid,
-        "live_mode": live_mode,
-        "bridge_mode": bridge_mode,
-        "started_at": ts,
-    }
-
-
-# ---------------------------------------------------------------------------
-# Settings API (GET & POST)
+# Settings Endpoints
 # ---------------------------------------------------------------------------
 @app.get("/api/settings")
-async def get_settings(_: str = Depends(require_auth)):
+async def get_settings(_: str = Depends(verify_auth)):
+    state = load_state()
+    s = state.get("settings", {})
     return {
-        "dnd": get_setting("dnd", "false") == "true",
-        "forward_number": get_setting("forward_number", ""),
-        "auto_reply": get_setting("auto_reply", ""),
+        "forward_to": s.get("forward_to", ""),
+        "dnd": bool(s.get("dnd", False)),
+        "auto_reply": s.get("auto_reply", ""),
+        "from_number": TELNYX_FROM_NUMBER,
     }
 
 
 @app.post("/api/settings")
-async def update_settings(req: SettingsRequest, _: str = Depends(require_auth)):
-    if req.dnd is not None:
-        set_setting("dnd", "true" if req.dnd else "false")
-    if req.forward_number is not None:
-        set_setting("forward_number", req.forward_number.strip())
-    if req.auto_reply is not None:
-        set_setting("auto_reply", req.auto_reply.strip())
-    if req.app_pin is not None and len(req.app_pin.strip()) >= 4:
-        set_setting("app_pin", req.app_pin.strip())
-    return {"status": "updated"}
+async def update_settings(req: SettingsRequest, _: str = Depends(verify_auth)):
+    state = load_state()
+    s = state.setdefault("settings", {})
+    s["forward_to"] = (req.forward_to or "").strip()
+    s["dnd"] = bool(req.dnd)
+    s["auto_reply"] = (req.auto_reply or "").strip()
+    if req.new_pin and req.new_pin.strip():
+        s["pin"] = req.new_pin.strip()
+    save_state(state)
+    return {"status": "saved", "settings": {"forward_to": s["forward_to"], "dnd": s["dnd"], "auto_reply": s["auto_reply"]}}
 
 
 # ---------------------------------------------------------------------------
-# Client Portal API & Route
+# Messages (SMS) Endpoints
+# ---------------------------------------------------------------------------
+@app.get("/api/messages")
+async def list_messages(_: str = Depends(verify_auth)):
+    state = load_state()
+    return {"messages": state.get("messages", [])[-500:]}
+
+
+@app.post("/api/messages/send")
+async def send_sms(req: SmsSendRequest, _: str = Depends(verify_auth)):
+    to_num = req.to.strip()
+    body = req.body.strip()
+    if not to_num or not body:
+        raise HTTPException(status_code=400, detail="Recipient and message body are required.")
+
+    telnyx_status = "queued"
+    if TELNYX_API_KEY:
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.post(
+                    "https://api.telnyx.com/v2/messages",
+                    headers={
+                        "Authorization": f"Bearer {TELNYX_API_KEY}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "from": TELNYX_FROM_NUMBER,
+                        "to": to_num,
+                        "text": body,
+                    },
+                )
+                if resp.status_code >= 400:
+                    raise HTTPException(status_code=resp.status_code, detail=f"Telnyx error: {resp.text}")
+                telnyx_status = "sent"
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Failed to send SMS: {e}")
+
+    state = load_state()
+    msg = {
+        "id": secrets.token_hex(8),
+        "direction": "outbound",
+        "from": TELNYX_FROM_NUMBER,
+        "to": to_num,
+        "body": body,
+        "status": telnyx_status,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    state.setdefault("messages", []).append(msg)
+    save_state(state)
+    return {"status": telnyx_status, "message": msg}
+
+
+# ---------------------------------------------------------------------------
+# WebRTC Token & Calls Endpoints
+# ---------------------------------------------------------------------------
+@app.get("/api/telnyx/webrtc-token")
+async def get_webrtc_token(_: str = Depends(verify_auth)):
+    if not TELNYX_API_KEY or not TELNYX_CREDENTIAL_CONNECTION_ID:
+        raise HTTPException(status_code=400, detail="TELNYX_CREDENTIAL_CONNECTION_ID is not set in Render.")
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                f"https://api.telnyx.com/v2/telephony_credentials/{TELNYX_CREDENTIAL_CONNECTION_ID}/token",
+                headers={
+                    "Authorization": f"Bearer {TELNYX_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+            )
+            if resp.status_code >= 400:
+                raise HTTPException(status_code=resp.status_code, detail=f"Telnyx token error: {resp.text}")
+            return {"token": resp.text.strip()}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/calls")
+async def list_calls(_: str = Depends(verify_auth)):
+    state = load_state()
+    return {"calls": state.get("calls", [])[-100:]}
+
+
+@app.delete("/api/calls")
+async def clear_calls(_: str = Depends(verify_auth)):
+    state = load_state()
+    state["calls"] = []
+    save_state(state)
+    return {"status": "cleared"}
+
+
+@app.post("/api/calls/outbound")
+async def place_outbound_call(req: CallOutboundRequest, _: str = Depends(verify_auth)):
+    to_num = req.to.strip()
+    if not to_num:
+        raise HTTPException(status_code=400, detail="Destination number required.")
+
+    call_control_id = f"call_{secrets.token_hex(6)}"
+    if TELNYX_API_KEY and TELNYX_CONNECTION_ID:
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.post(
+                    "https://api.telnyx.com/v2/calls",
+                    headers={
+                        "Authorization": f"Bearer {TELNYX_API_KEY}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "connection_id": TELNYX_CONNECTION_ID,
+                        "to": to_num,
+                        "from": TELNYX_FROM_NUMBER,
+                        "webhook_url": f"{PUBLIC_BASE_URL}/webhooks/telnyx",
+                    },
+                )
+                if resp.status_code >= 400:
+                    raise HTTPException(status_code=resp.status_code, detail=f"Telnyx call error: {resp.text}")
+                data = resp.json().get("data", {})
+                call_control_id = data.get("call_control_id", call_control_id)
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    state = load_state()
+    entry = {
+        "call_control_id": call_control_id,
+        "direction": "outbound",
+        "from": TELNYX_FROM_NUMBER,
+        "to": to_num,
+        "status": "ringing",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    state.setdefault("calls", []).append(entry)
+    save_state(state)
+    return {"status": "ringing", "call": entry}
+
+
+@app.post("/api/calls/answer")
+async def answer_call(req: CallActionRequest, _: str = Depends(verify_auth)):
+    ccid = req.call_control_id
+    state = load_state()
+    if ccid:
+        for c in state.get("calls", []):
+            if c.get("call_control_id") == ccid:
+                c["status"] = "answered"
+                break
+        save_state(state)
+        if TELNYX_API_KEY:
+            try:
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    await client.post(
+                        f"https://api.telnyx.com/v2/calls/{ccid}/actions/answer",
+                        headers={
+                            "Authorization": f"Bearer {TELNYX_API_KEY}",
+                            "Content-Type": "application/json",
+                        },
+                        json={},
+                    )
+            except Exception as e:
+                print(f"Answer webhook call error: {e}")
+    return {"status": "answered", "call_control_id": ccid}
+
+
+@app.post("/api/calls/hangup")
+async def hangup_call(req: CallActionRequest, _: str = Depends(verify_auth)):
+    ccid = req.call_control_id
+    state = load_state()
+    if ccid:
+        for c in state.get("calls", []):
+            if c.get("call_control_id") == ccid:
+                c["status"] = "completed"
+                break
+        save_state(state)
+        if TELNYX_API_KEY:
+            try:
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    await client.post(
+                        f"https://api.telnyx.com/v2/calls/{ccid}/actions/hangup",
+                        headers={
+                            "Authorization": f"Bearer {TELNYX_API_KEY}",
+                            "Content-Type": "application/json",
+                        },
+                        json={},
+                    )
+            except Exception as e:
+                print(f"Hangup webhook call error: {e}")
+    return {"status": "completed", "call_control_id": ccid}
+
+
+# ---------------------------------------------------------------------------
+# Telnyx Webhook Receiver (Voice & SMS)
+# ---------------------------------------------------------------------------
+@app.post("/webhooks/telnyx")
+async def telnyx_webhook(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return {"ok": True}
+
+    data = payload.get("data", {})
+    event_type = data.get("event_type", "")
+    event_payload = data.get("payload", {})
+    state = load_state()
+
+    if event_type == "message.received":
+        from_num = (event_payload.get("from", {}) or {}).get("phone_number", "")
+        to_list = event_payload.get("to", []) or []
+        to_num = to_list[0].get("phone_number", TELNYX_FROM_NUMBER) if to_list else TELNYX_FROM_NUMBER
+        text = event_payload.get("text", "")
+        if from_num and text:
+            state.setdefault("messages", []).append({
+                "id": event_payload.get("id", secrets.token_hex(8)),
+                "direction": "inbound",
+                "from": from_num,
+                "to": to_num,
+                "body": text,
+                "status": "received",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            })
+            save_state(state)
+
+    elif event_type == "call.initiated":
+        ccid = event_payload.get("call_control_id", "")
+        direction = event_payload.get("direction", "incoming")
+        from_num = event_payload.get("from", "")
+        to_num = event_payload.get("to", TELNYX_FROM_NUMBER)
+        if ccid:
+            existing = next((c for c in state.get("calls", []) if c.get("call_control_id") == ccid), None)
+            if not existing:
+                state.setdefault("calls", []).append({
+                    "call_control_id": ccid,
+                    "direction": "inbound" if direction == "incoming" else "outbound",
+                    "from": from_num,
+                    "to": to_num,
+                    "status": "ringing",
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                })
+                save_state(state)
+
+    elif event_type == "call.answered":
+        ccid = event_payload.get("call_control_id", "")
+        for c in state.get("calls", []):
+            if c.get("call_control_id") == ccid:
+                c["status"] = "answered"
+                break
+        save_state(state)
+
+    elif event_type == "call.hangup":
+        ccid = event_payload.get("call_control_id", "")
+        for c in state.get("calls", []):
+            if c.get("call_control_id") == ccid:
+                c["status"] = "completed"
+                break
+        save_state(state)
+
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Client Portal Endpoints
 # ---------------------------------------------------------------------------
 @app.get("/api/portal/state")
-async def get_portal_state(client_id: str = "default"):
-    conn = database.get_connection()
-    try:
-        rows = conn.execute(
-            "SELECT * FROM portal_messages WHERE client_id = ? ORDER BY id ASC",
-            (client_id,),
-        ).fetchall()
-        return {
-            "access_code": get_setting("portal_access_code", "HELP2027"),
-            "pending_amount": get_setting("portal_pending_amount", "$0.00"),
-            "messages": [dict(r) for r in rows],
-        }
-    finally:
-        conn.close()
+async def get_portal_state():
+    state = load_state()
+    return state.get("portal", {})
 
 
 @app.post("/api/portal/messages")
 async def post_portal_message(req: PortalMessageRequest):
-    conn = database.get_connection()
-    try:
-        ts = now_iso()
-        conn.execute(
-            "INSERT INTO portal_messages (client_id, sender, body, created_at) VALUES (?, ?, ?, ?)",
-            (req.client_id, req.sender, req.body, ts),
-        )
-        conn.commit()
-        return {"status": "saved", "created_at": ts}
-    finally:
-        conn.close()
-
-
-@app.post("/api/portal/code")
-async def update_portal_code(req: PortalCodeRequest, _: str = Depends(require_auth)):
-    set_setting("portal_access_code", req.access_code.strip().upper())
-    return {"status": "updated", "access_code": req.access_code.strip().upper()}
+    state = load_state()
+    portal = state.setdefault("portal", {"access_code": "HELP2027", "pending_amount": "$0.00", "messages": []})
+    msg = {
+        "sender": req.sender,
+        "body": req.body,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    portal.setdefault("messages", []).append(msg)
+    save_state(state)
+    return {"status": "ok", "message": msg}
 
 
 @app.post("/api/portal/amount")
-async def update_portal_amount(req: PortalAmountRequest, _: str = Depends(require_auth)):
-    set_setting("portal_pending_amount", req.pending_amount.strip())
-    return {"status": "updated", "pending_amount": req.pending_amount.strip()}
+async def update_portal_amount(req: PortalAmountRequest, _: str = Depends(verify_auth)):
+    state = load_state()
+    state.setdefault("portal", {})["pending_amount"] = req.amount.strip()
+    save_state(state)
+    return {"status": "ok", "pending_amount": req.amount.strip()}
+
+
+@app.post("/api/portal/code")
+async def update_portal_code(req: PortalCodeRequest, _: str = Depends(verify_auth)):
+    state = load_state()
+    state.setdefault("portal", {})["access_code"] = req.access_code.strip().upper()
+    save_state(state)
+    return {"status": "ok", "access_code": req.access_code.strip().upper()}
 
 
 @app.get("/portal", response_class=HTMLResponse)
 async def serve_portal():
     portal_path = Path("portal_preview.html")
     if portal_path.exists():
-        return HTMLResponse(portal_path.read_text(encoding="utf-8"))
-    return HTMLResponse("<h1>portal_preview.html not found</h1>", status_code=404)
+        return portal_path.read_text(encoding="utf-8")
+    return "<h1>portal_preview.html not found</h1>"
 
 
 # ---------------------------------------------------------------------------
-# Telnyx Inbound Webhook (SMS & REAL-TIME Call Status Updates)
+# Mount Aura AI Sub-App if present
 # ---------------------------------------------------------------------------
-@app.post("/webhooks/telnyx")
-async def telnyx_webhook(request: Request):
-    try:
-        payload = await request.json()
-        data = payload.get("data", {})
-        event_type = data.get("event_type", "")
-        pl = data.get("payload", {})
-        conn = database.get_connection()
-        try:
-            if event_type == "message.received":
-                sid = pl.get("id", f"in_{uuid.uuid4().hex[:12]}")
-                from_num = pl.get("from", {}).get("phone_number", "Unknown")
-                to_num = (pl.get("to") or [{}])[0].get("phone_number", TELNYX_FROM_NUMBER)
-                body = pl.get("text", "")
-                conn.execute(
-                    """
-                    INSERT OR IGNORE INTO messages (message_sid, direction, from_number, to_number, body, received_at)
-                    VALUES (?, 'inbound', ?, ?, ?, ?)
-                    """,
-                    (sid, from_num, to_num, body, now_iso()),
-                )
-                conn.commit()
-            elif event_type in ("call.initiated", "call.ringing", "call.answered", "call.hangup"):
-                call_sid = pl.get("call_control_id", f"call_{uuid.uuid4().hex[:12]}")
-                direction = pl.get("direction", "inbound")
-                from_num = pl.get("from", "Unknown")
-                to_num = pl.get("to", TELNYX_FROM_NUMBER)
-                status = event_type.split(".")[-1]
-                if event_type == "call.answered" and pl.get("client_state"):
-                    try:
-                        state_raw = base64.b64decode(pl["client_state"]).decode("utf-8")
-                        state = json.loads(state_raw)
-                        bridge_to = state.get("bridge_to", "").strip()
-                        if bridge_to:
-                            telnyx_call_control(call_sid, "transfer", {"to": bridge_to})
-                    except Exception as bridge_err:
-                        print(f"[BRIDGE TRANSFER ERROR] {bridge_err}")
-                existing = conn.execute(
-                    "SELECT id FROM calls WHERE call_sid = ?", (call_sid,)
-                ).fetchone()
-                if existing:
-                    conn.execute(
-                        "UPDATE calls SET status = ? WHERE call_sid = ?",
-                        (status, call_sid),
-                    )
-                else:
-                    conn.execute(
-                        """
-                        INSERT INTO calls (call_sid, direction, from_number, to_number, status, duration_sec, started_at)
-                        VALUES (?, ?, ?, ?, ?, 0, ?)
-                        """,
-                        (call_sid, direction, from_num, to_num, status, now_iso()),
-                    )
-                conn.commit()
-        finally:
-            conn.close()
-    except Exception as exc:
-        print(f"[WEBHOOK ERROR] {exc}")
-    return {"status": "ok"}
+try:
+    from aura_server import app as aura_app
+    app.mount("/aura", aura_app)
+except Exception as e:
+    print(f"Info: aura_server not mounted ({e})")
 
 
 # ---------------------------------------------------------------------------
-# Main Virtual Number UI
+# Frontend Virtual Number App
 # ---------------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
 async def serve_app():
-    return HTMLResponse(r"""<!DOCTYPE html>
+    html = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="VirtualNum" />
-  <meta name="theme-color" content="#0f172a" />
-  <link rel="manifest" href="/manifest.json" />
-  <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/4233/4233830.png" />
-  <title>Virtual Number</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Virtual Number &amp; Portal</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/@telnyx/webrtc@2/lib/bundle.js"></script>
+  <script src="https://unpkg.com/@telnyx/webrtc@2.22.0/lib/bundle.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      max-width: 100vw;
-      overflow-x: hidden;
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-    }
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
     .ambient-bg {
       background:
-        radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.14), transparent 36%),
-        radial-gradient(circle at 88% 12%, rgba(59, 130, 246, 0.12), transparent 34%),
+        radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.16), transparent 36%),
+        radial-gradient(circle at 88% 12%, rgba(59, 130, 246, 0.14), transparent 34%),
+        radial-gradient(circle at 50% 95%, rgba(99, 102, 241, 0.16), transparent 44%),
         #050a18;
     }
     .glass {
-      background: rgba(15, 23, 42, 0.86);
+      background: rgba(15, 23, 42, 0.80);
       backdrop-filter: blur(22px);
       -webkit-backdrop-filter: blur(22px);
-    }
-    .safe-top {
-      padding-top: max(0.65rem, env(safe-area-inset-top));
-    }
-    .safe-bottom {
-      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
     }
   </style>
 </head>
 <body class="ambient-bg text-slate-100 h-[100dvh] w-full max-w-full flex flex-col overflow-hidden">
 
-  <!-- PIN Lock Screen -->
+  <!-- PIN Lock Screen with Interactive Lock Pad -->
   <div id="lockScreen" class="fixed inset-0 z-50 ambient-bg flex items-center justify-center p-4">
-    <div class="w-full max-w-xs glass border border-blue-400/25 rounded-3xl p-6 space-y-4 shadow-2xl text-center">
-      <div class="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-white font-bold text-lg shadow-lg shadow-sky-900/40">V</div>
-      <div>
-        <h2 class="text-lg font-bold text-white">Virtual Number</h2>
-        <p class="text-xs text-slate-400 mt-1">Enter your PIN to unlock</p>
-      </div>
-      <form onsubmit="unlockApp(event)" class="space-y-3">
-        <input id="pinInput" type="password" inputmode="numeric" placeholder="••••" class="w-full text-center tracking-[0.5em] rounded-2xl bg-slate-950/80 border border-white/15 px-4 py-3 text-lg text-white focus:outline-none focus:border-sky-400" required />
-        <div class="grid grid-cols-3 gap-2 pt-1">
-          <button type="button" onclick="pinPress('1')" class="py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 font-bold text-white text-sm">1</button>
-          <button type="button" onclick="pinPress('2')" class="py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 font-bold text-white text-sm">2</button>
-          <button type="button" onclick="pinPress('3')" class="py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 font-bold text-white text-sm">3</button>
-          <button type="button" onclick="pinPress('4')" class="py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 font-bold text-white text-sm">4</button>
-          <button type="button" onclick="pinPress('5')" class="py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 font-bold text-white text-sm">5</button>
-          <button type="button" onclick="pinPress('6')" class="py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 font-bold text-white text-sm">6</button>
-          <button type="button" onclick="pinPress('7')" class="py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 font-bold text-white text-sm">7</button>
-          <button type="button" onclick="pinPress('8')" class="py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 font-bold text-white text-sm">8</button>
-          <button type="button" onclick="pinPress('9')" class="py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 font-bold text-white text-sm">9</button>
-          <button type="button" onclick="document.getElementById('pinInput').value=''" class="py-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 font-semibold text-rose-300 text-xs">Clear</button>
-          <button type="button" onclick="pinPress('0')" class="py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 font-bold text-white text-sm">0</button>
-          <button type="button" onclick="pinBackspace()" class="py-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 font-semibold text-slate-300 text-xs">⌫</button>
+    <div class="w-full max-w-xs glass border border-blue-400/25 rounded-[2rem] p-6 shadow-2xl shadow-blue-950/70 space-y-5 text-center">
+      <div class="space-y-1">
+        <div class="w-12 h-12 mx-auto rounded-2xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-300 font-bold text-lg">
+          VN
         </div>
-        <p id="pinError" class="text-xs text-rose-400 hidden">Incorrect PIN. Try again.</p>
-        <button type="submit" class="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 text-sm font-semibold text-white">Unlock</button>
+        <h2 class="text-lg font-bold text-white">Virtual Number</h2>
+        <p class="text-xs text-slate-400">Enter your 4-digit PIN</p>
+      </div>
+
+      <form onsubmit="unlockApp(event)" class="space-y-4">
+        <input id="pinInput" type="password" inputmode="numeric" maxlength="6" placeholder="••••"
+          class="w-full text-center tracking-[0.5em] text-2xl font-bold rounded-2xl bg-slate-950/80 border border-blue-400/25 py-3 text-white focus:outline-none focus:border-sky-400" />
+        <p id="pinError" class="text-xs text-rose-400 hidden">Incorrect PIN</p>
+
+        <!-- On-Screen Interactive Lock Pad -->
+        <div class="grid grid-cols-3 gap-2.5 pt-1">
+          <button type="button" onclick="pinPress('1')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-white text-lg font-semibold active:scale-95 transition">1</button>
+          <button type="button" onclick="pinPress('2')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-white text-lg font-semibold active:scale-95 transition">2</button>
+          <button type="button" onclick="pinPress('3')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-white text-lg font-semibold active:scale-95 transition">3</button>
+          <button type="button" onclick="pinPress('4')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-white text-lg font-semibold active:scale-95 transition">4</button>
+          <button type="button" onclick="pinPress('5')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-white text-lg font-semibold active:scale-95 transition">5</button>
+          <button type="button" onclick="pinPress('6')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-white text-lg font-semibold active:scale-95 transition">6</button>
+          <button type="button" onclick="pinPress('7')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-white text-lg font-semibold active:scale-95 transition">7</button>
+          <button type="button" onclick="pinPress('8')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-white text-lg font-semibold active:scale-95 transition">8</button>
+          <button type="button" onclick="pinPress('9')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-white text-lg font-semibold active:scale-95 transition">9</button>
+          <button type="button" onclick="pinClear()" class="h-12 rounded-2xl bg-slate-900/90 hover:bg-slate-800 text-slate-300 text-xs font-semibold active:scale-95 transition">Clear</button>
+          <button type="button" onclick="pinPress('0')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-white text-lg font-semibold active:scale-95 transition">0</button>
+          <button type="button" onclick="pinBackspace()" class="h-12 rounded-2xl bg-slate-900/90 hover:bg-slate-800 text-slate-300 text-sm font-semibold active:scale-95 transition">⌫</button>
+        </div>
+
+        <button type="submit" class="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-semibold text-white shadow-lg transition active:scale-[0.98]">
+          Unlock
+        </button>
       </form>
     </div>
   </div>
 
   <!-- Header -->
-  <header class="border-b border-white/10 glass safe-top px-3 sm:px-6 pb-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20 w-full min-w-0">
+  <header class="border-b border-white/10 glass px-4 sm:px-6 py-2.5 flex items-center justify-between gap-2 shrink-0 z-20">
     <div class="flex items-center gap-2.5 min-w-0">
-      <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-900/30 shrink-0">
-        <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
-        </svg>
-      </div>
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center font-bold text-white text-xs shrink-0">VN</div>
       <div class="min-w-0">
-        <div class="flex items-center gap-1.5">
-          <h1 class="text-sm font-bold text-white tracking-tight truncate">Virtual Number</h1>
-          <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-semibold text-emerald-400 shrink-0">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-            LIVE
-          </span>
-        </div>
-        <p class="text-[11px] text-slate-400 font-medium truncate">+1 (202) 457-7154</p>
+        <div class="text-sm font-bold text-white truncate">+1 (202) 457-7154</div>
+        <div id="webrtcStatus" class="text-[10px] text-amber-300 truncate">WebRTC connecting...</div>
       </div>
     </div>
-    <div class="flex items-center gap-1 bg-slate-950/60 p-1 rounded-2xl border border-white/10 max-w-full">
-      <button id="tabInboxBtn" onclick="switchTab('inbox')" class="px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-[11px] sm:text-xs font-semibold shadow-sm transition whitespace-nowrap">
-        Messages
+    <div class="flex items-center gap-2">
+      <button onclick="toggleNotifPanel()" class="relative px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition">
+        Alerts <span id="notifBadge" class="hidden ml-1 px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px]">0</span>
       </button>
-      <button id="tabDialpadBtn" onclick="switchTab('dialpad')" class="px-2.5 sm:px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-[11px] sm:text-xs font-medium transition whitespace-nowrap">
-        Dialpad
-      </button>
-      <button id="tabSettingsBtn" onclick="switchTab('settings')" class="px-2.5 sm:px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-[11px] sm:text-xs font-medium transition whitespace-nowrap">
-        Settings
-      </button>
-      <button id="notifBellBtn" onclick="toggleNotifPanel()" class="relative px-2 py-1.5 rounded-xl text-sky-300 hover:bg-white/5 text-xs font-medium transition shrink-0" title="Notifications">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0" />
-        </svg>
-        <span id="notifBadge" class="hidden absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center">0</span>
-      </button>
-      <button onclick="lockApp()" class="px-2 py-1.5 rounded-xl text-amber-400 hover:bg-white/5 text-xs font-medium transition shrink-0" title="Lock App">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
-        </svg>
-      </button>
+      <a href="/portal?mode=agent" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/25 text-xs font-semibold text-sky-200 transition">Portal</a>
+      <button onclick="lockApp()" class="px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition">Lock</button>
     </div>
   </header>
 
   <!-- Notifications Dropdown -->
-  <div id="notifPanel" class="hidden fixed right-3 sm:right-6 top-[calc(env(safe-area-inset-top)+4.5rem)] w-[calc(100vw-24px)] max-w-sm glass border border-blue-400/30 rounded-3xl shadow-2xl shadow-blue-950/70 z-40 overflow-hidden">
-    <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between bg-slate-900/60">
-      <div class="flex items-center gap-2">
-        <span class="w-2 h-2 rounded-full bg-sky-400"></span>
-        <span class="text-xs font-bold uppercase tracking-wider text-sky-300">Notifications</span>
-      </div>
-      <div class="flex items-center gap-3">
-        <button onclick="clearNotifs()" class="text-[11px] font-semibold text-rose-300 hover:text-rose-200 transition">Clear</button>
-        <button onclick="toggleNotifPanel()" class="text-[11px] text-slate-400 hover:text-white transition">✕</button>
-      </div>
+  <div id="notifPanel" class="hidden fixed right-3 top-16 w-[calc(100vw-24px)] max-w-sm glass border border-blue-400/30 rounded-3xl shadow-2xl shadow-blue-950/70 z-40 overflow-hidden">
+    <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between">
+      <span class="text-xs font-bold text-white">Notifications</span>
+      <button onclick="clearNotifs()" class="text-[11px] text-sky-300 hover:underline">Clear all</button>
     </div>
-    <div id="notifList" class="max-h-72 overflow-y-auto divide-y divide-white/5 p-2 text-xs text-slate-300">
-      <div class="py-6 px-3 text-center text-slate-400">No new notifications yet.</div>
+    <div id="notifList" class="max-h-72 overflow-y-auto p-3 space-y-2 text-xs text-slate-300">
+      <div class="text-center text-slate-400 py-4">No notifications yet.</div>
     </div>
   </div>
 
   <!-- Main Content -->
-  <main class="flex-1 min-h-0 w-full max-w-full overflow-hidden flex flex-col">
+  <main class="flex-1 min-h-0 w-full max-w-4xl mx-auto p-3 sm:p-5 flex flex-col gap-3 overflow-hidden">
+    <!-- Tabs -->
+    <div class="flex gap-1.5 bg-slate-950/70 p-1 rounded-2xl border border-white/10 shrink-0">
+      <button id="tabBtn-dialer" onclick="switchTab('dialer')" class="flex-1 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-white text-xs font-semibold transition">Dialer</button>
+      <button id="tabBtn-messages" onclick="switchTab('messages')" class="flex-1 py-2 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition">Messages</button>
+      <button id="tabBtn-calls" onclick="switchTab('calls')" class="flex-1 py-2 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition">Call Logs</button>
+      <button id="tabBtn-settings" onclick="switchTab('settings')" class="flex-1 py-2 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition">Settings</button>
+    </div>
 
-    <!-- MESSAGES TAB -->
-    <section id="tabInbox" class="flex-1 min-h-0 flex flex-col md:flex-row w-full overflow-hidden">
-      <aside class="w-full md:w-72 border-b md:border-b-0 md:border-r border-white/10 flex flex-col max-h-44 md:max-h-none shrink-0 bg-slate-950/40">
-        <div class="p-3 border-b border-white/10 flex items-center justify-between">
-          <span class="text-xs font-bold text-slate-300 uppercase tracking-wider">Conversations</span>
-          <button onclick="startNewThread()" class="px-2.5 py-1 rounded-lg bg-sky-500/20 text-sky-300 text-xs font-semibold">+ New</button>
-        </div>
-        <div id="threadList" class="flex-1 overflow-y-auto divide-y divide-white/5"></div>
-      </aside>
-
-      <div class="flex-1 min-w-0 min-h-0 flex flex-col bg-slate-950/20">
-        <div class="px-4 py-2.5 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
-          <span id="activeThreadTitle" class="text-sm font-bold text-white truncate">Select or start a thread</span>
-          <a href="/portal?mode=agent" class="px-2.5 py-1 rounded-lg bg-indigo-500/20 border border-indigo-400/30 text-[11px] font-semibold text-indigo-200 whitespace-nowrap">Aura Portal →</a>
-        </div>
-        <div id="msgList" class="flex-1 overflow-y-auto p-4 space-y-2.5 min-h-0"></div>
-        <form onsubmit="sendSms(event)" class="p-2.5 sm:p-3 safe-bottom border-t border-white/10 glass flex flex-col gap-2 shrink-0 w-full">
-          <input id="smsToInput" type="tel" placeholder="+13235550100" class="w-full rounded-xl bg-slate-950/80 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400" required />
-          <div class="flex items-center gap-2 w-full min-w-0">
-            <input id="smsBodyInput" type="text" placeholder="Message..." class="flex-1 min-w-0 rounded-xl bg-slate-950/80 border border-white/15 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" required />
-            <button type="submit" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-sm font-semibold text-white shrink-0 whitespace-nowrap">Send</button>
-          </div>
-          <p id="smsStatusMsg" class="text-[11px] text-rose-400 hidden"></p>
-        </form>
+    <!-- TAB: DIALER -->
+    <section id="tab-dialer" class="flex-1 glass border border-blue-400/20 rounded-[2rem] p-5 flex flex-col items-center justify-center gap-4 overflow-y-auto">
+      <input id="dialInput" type="text" placeholder="+1 (___) ___-____"
+        class="w-full max-w-xs text-center text-2xl font-bold tracking-wider rounded-2xl bg-slate-950/80 border border-blue-400/25 px-4 py-3 text-white focus:outline-none focus:border-sky-400" />
+      <div class="grid grid-cols-3 gap-3 w-full max-w-xs">
+        <button onclick="dialPress('1')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-xl font-semibold text-white active:scale-95 transition">1</button>
+        <button onclick="dialPress('2')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-xl font-semibold text-white active:scale-95 transition">2</button>
+        <button onclick="dialPress('3')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-xl font-semibold text-white active:scale-95 transition">3</button>
+        <button onclick="dialPress('4')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-xl font-semibold text-white active:scale-95 transition">4</button>
+        <button onclick="dialPress('5')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-xl font-semibold text-white active:scale-95 transition">5</button>
+        <button onclick="dialPress('6')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-xl font-semibold text-white active:scale-95 transition">6</button>
+        <button onclick="dialPress('7')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-xl font-semibold text-white active:scale-95 transition">7</button>
+        <button onclick="dialPress('8')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-xl font-semibold text-white active:scale-95 transition">8</button>
+        <button onclick="dialPress('9')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-xl font-semibold text-white active:scale-95 transition">9</button>
+        <button onclick="dialPress('*')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-xl font-semibold text-white active:scale-95 transition">*</button>
+        <button onclick="dialPress('0')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-xl font-semibold text-white active:scale-95 transition">0</button>
+        <button onclick="dialPress('#')" class="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-xl font-semibold text-white active:scale-95 transition">#</button>
+      </div>
+      <div class="flex items-center gap-3 w-full max-w-xs">
+        <button onclick="dialPress('+')" class="h-12 w-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-lg font-bold text-white">+</button>
+        <button onclick="placeOutboundCall()" class="flex-1 h-12 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-sm font-bold text-white shadow-lg transition active:scale-95">Call</button>
+        <button onclick="document.getElementById('dialInput').value = document.getElementById('dialInput').value.slice(0,-1)" class="h-12 w-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-sm font-bold text-slate-300">⌫</button>
+      </div>
+      <div class="flex flex-wrap items-center justify-center gap-2 pt-1 text-[11px]">
+        <button onclick="selectVoicePreset('Normal', 0)" class="preset-btn px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400/30 text-sky-200">Normal</button>
+        <button onclick="selectVoicePreset('Military Radio', -1)" class="preset-btn px-3 py-1 rounded-full bg-slate-800 border border-white/10 text-slate-300">Military Radio</button>
+        <button onclick="selectVoicePreset('Deep', -3)" class="preset-btn px-3 py-1 rounded-full bg-slate-800 border border-white/10 text-slate-300">Deep</button>
       </div>
     </section>
 
-    <!-- DIALPAD TAB -->
-    <section id="tabDialpad" class="hidden flex-1 overflow-y-auto p-4 sm:p-6 safe-bottom">
-      <div class="max-w-3xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div class="glass border border-white/10 rounded-3xl p-5 space-y-4 shadow-xl h-fit">
-          <input id="dialNumber" type="tel" placeholder="+1..." class="w-full text-center text-xl font-bold rounded-2xl bg-slate-950/80 border border-white/15 py-3 text-white focus:outline-none focus:border-sky-400" />
-          <div class="grid grid-cols-3 gap-2.5">
-            <button onclick="dialPress('1')" class="py-3 rounded-2xl bg-slate-800/80 hover:bg-slate-700 font-bold">1</button>
-            <button onclick="dialPress('2')" class="py-3 rounded-2xl bg-slate-800/80 hover:bg-slate-700 font-bold">2</button>
-            <button onclick="dialPress('3')" class="py-3 rounded-2xl bg-slate-800/80 hover:bg-slate-700 font-bold">3</button>
-            <button onclick="dialPress('4')" class="py-3 rounded-2xl bg-slate-800/80 hover:bg-slate-700 font-bold">4</button>
-            <button onclick="dialPress('5')" class="py-3 rounded-2xl bg-slate-800/80 hover:bg-slate-700 font-bold">5</button>
-            <button onclick="dialPress('6')" class="py-3 rounded-2xl bg-slate-800/80 hover:bg-slate-700 font-bold">6</button>
-            <button onclick="dialPress('7')" class="py-3 rounded-2xl bg-slate-800/80 hover:bg-slate-700 font-bold">7</button>
-            <button onclick="dialPress('8')" class="py-3 rounded-2xl bg-slate-800/80 hover:bg-slate-700 font-bold">8</button>
-            <button onclick="dialPress('9')" class="py-3 rounded-2xl bg-slate-800/80 hover:bg-slate-700 font-bold">9</button>
-            <button onclick="dialPress('*')" class="py-3 rounded-2xl bg-slate-800/80 hover:bg-slate-700 font-bold">*</button>
-            <button onclick="dialPress('0')" class="py-3 rounded-2xl bg-slate-800/80 hover:bg-slate-700 font-bold">0</button>
-            <button onclick="dialPress('#')" class="py-3 rounded-2xl bg-slate-800/80 hover:bg-slate-700 font-bold">#</button>
-          </div>
-          <div class="flex gap-2">
-            <button onclick="placeCall()" class="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm">Call</button>
-            <button onclick="document.getElementById('dialNumber').value=''" class="px-4 py-3 rounded-2xl bg-slate-800 font-semibold text-sm">Clear</button>
-          </div>
-        </div>
-
-        <div class="flex flex-col gap-4">
-          <div class="glass border border-white/10 rounded-3xl p-5 space-y-3 shadow-xl">
-            <div>
-              <h3 class="text-sm font-bold text-white">Real Voice Effects</h3>
-              <p class="text-[11px] text-slate-400">True real-time pitch shifting presets</p>
-            </div>
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              <button type="button" onclick="selectVoicePreset('Normal', 0)" data-preset="Normal" class="voice-preset-btn px-3 py-2 rounded-xl bg-sky-500 text-white text-xs font-semibold transition">Normal</button>
-              <button type="button" onclick="selectVoicePreset('Baby (+7)', 7)" data-preset="Baby (+7)" class="voice-preset-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">Baby (+7)</button>
-              <button type="button" onclick="selectVoicePreset('Military Radio', -1)" data-preset="Military Radio" class="voice-preset-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">Military Radio</button>
-              <button type="button" onclick="selectVoicePreset('Deep Command', -6)" data-preset="Deep Command" class="voice-preset-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">Deep Command</button>
-              <button type="button" onclick="selectVoicePreset('Telephone', 1)" data-preset="Telephone" class="voice-preset-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">Telephone</button>
-            </div>
-            <div class="space-y-1.5 pt-1">
-              <div class="flex items-center justify-between text-[11px]">
-                <span class="text-slate-300 font-medium">Fine-Tune Pitch</span>
-                <span id="pitchValueLabel" class="text-sky-300 font-semibold">0 semitones</span>
-              </div>
-              <input id="pitchSlider" type="range" min="-12" max="12" value="0" step="1" oninput="updatePitchSlider(this.value)" class="w-full accent-sky-400 cursor-pointer" />
-            </div>
-            <div class="text-[11px] text-slate-400">Active preset: <span id="activePresetLabel" class="text-sky-300 font-semibold">Normal</span></div>
-          </div>
-
-          <div class="glass border border-white/10 rounded-3xl p-5 flex flex-col gap-3 shadow-xl">
-            <div class="flex items-center justify-between">
-              <h3 class="text-sm font-bold text-white">Recent Calls</h3>
-              <button onclick="clearCalls()" class="text-xs text-rose-400 hover:text-rose-300">Clear</button>
-            </div>
-            <div id="callList" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
-          </div>
-        </div>
+    <!-- TAB: MESSAGES -->
+    <section id="tab-messages" class="hidden flex-1 glass border border-blue-400/20 rounded-[2rem] p-4 flex flex-col gap-3 min-h-0">
+      <div class="flex gap-2 shrink-0">
+        <input id="smsToInput" type="text" placeholder="Recipient e.g. +12025550199"
+          class="flex-1 min-w-0 rounded-xl bg-slate-950/80 border border-blue-400/25 px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400" />
+        <button onclick="startNewThread()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-sky-200">New</button>
       </div>
+      <div id="messagesList" class="flex-1 overflow-y-auto space-y-2 p-2 rounded-2xl bg-slate-950/40 min-h-0"></div>
+      <div id="smsStatusText" class="text-[11px] text-sky-300 hidden"></div>
+      <form onsubmit="sendSms(event)" class="flex gap-2 shrink-0">
+        <input id="smsBodyInput" type="text" placeholder="Type SMS message..."
+          class="flex-1 min-w-0 rounded-xl bg-slate-950/80 border border-blue-400/25 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
+        <button type="submit" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-xs font-semibold text-white">Send</button>
+      </form>
     </section>
 
-    <!-- SETTINGS TAB -->
-    <section id="tabSettings" class="hidden flex-1 overflow-y-auto p-4 sm:p-6 safe-bottom">
-      <div class="max-w-lg mx-auto glass border border-blue-400/20 rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xl">
-        <div class="flex items-center justify-between border-b border-white/10 pb-3">
+    <!-- TAB: CALL LOGS -->
+    <section id="tab-calls" class="hidden flex-1 glass border border-blue-400/20 rounded-[2rem] p-4 flex flex-col gap-3 min-h-0">
+      <div class="flex items-center justify-between shrink-0">
+        <h3 class="text-sm font-bold text-white">Recent Calls</h3>
+        <button onclick="clearCallLogs()" class="px-3 py-1 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-xs font-semibold text-rose-300">Clear</button>
+      </div>
+      <div id="callsList" class="flex-1 overflow-y-auto space-y-2 p-2 rounded-2xl bg-slate-950/40 min-h-0"></div>
+    </section>
+
+    <!-- TAB: SETTINGS -->
+    <section id="tab-settings" class="hidden flex-1 glass border border-blue-400/20 rounded-[2rem] p-5 overflow-y-auto">
+      <form onsubmit="saveSettings(event)" class="max-w-md mx-auto space-y-4">
+        <div class="flex items-center justify-between">
           <div>
-            <h2 class="text-lg font-bold text-white">Settings &amp; Security</h2>
-            <p class="text-[11px] text-slate-400">Manage call routing, alerts, and app lock PIN</p>
+            <div class="text-sm font-bold text-white">Settings &amp; Security</div>
+            <div class="text-[11px] text-slate-400">Manage routing, alerts, and lock PIN</div>
           </div>
-          <span class="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/25 text-[10px] font-bold text-sky-300 uppercase">Active</span>
+          <label class="flex items-center gap-2 text-xs text-slate-200">
+            <input id="settingDnd" type="checkbox" class="rounded" />
+            Do Not Disturb
+          </label>
         </div>
-
-        <label class="flex items-center justify-between gap-3 p-4 rounded-2xl bg-slate-950/60 border border-white/10 cursor-pointer">
-          <div>
-            <div class="text-sm font-semibold text-white">Do Not Disturb</div>
-            <div class="text-xs text-slate-400 mt-0.5">Mute incoming rings &amp; alerts</div>
-          </div>
-          <div class="relative inline-flex items-center">
-            <input id="setDnd" type="checkbox" class="sr-only peer" />
-            <div class="w-11 h-6 bg-slate-700 rounded-full peer peer-checked:bg-sky-500 transition-colors"></div>
-            <div class="absolute left-0.5 top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform peer-checked:translate-x-5"></div>
-          </div>
-        </label>
-
-        <div class="space-y-4">
-          <div class="p-4 rounded-2xl bg-slate-950/50 border border-white/10 space-y-3">
-            <div class="text-[11px] font-bold uppercase tracking-wider text-sky-300">Call &amp; SMS Routing</div>
-            <div>
-              <label class="text-xs text-slate-400 font-medium">Forward Calls To (Real Phone Audio)</label>
-              <input id="setForward" type="tel" placeholder="+234... or +1..." class="mt-1.5 w-full rounded-xl bg-slate-950/80 border border-white/15 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
-            </div>
-            <div>
-              <label class="text-xs text-slate-400 font-medium">Auto-Reply Message</label>
-              <textarea id="setAutoReply" rows="2" placeholder="Hey! I'm away right now..." class="mt-1.5 w-full rounded-xl bg-slate-950/80 border border-white/15 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400"></textarea>
-            </div>
-          </div>
-
-          <div class="p-4 rounded-2xl bg-slate-950/50 border border-white/10 space-y-2">
-            <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300">Security</div>
-            <label class="text-xs text-slate-400 font-medium block">New PIN (4+ digits)</label>
-            <input id="setPin" type="password" inputmode="numeric" placeholder="Leave blank to keep current" class="w-full rounded-xl bg-slate-950/80 border border-white/15 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
-          </div>
+        <div class="space-y-1">
+          <label class="text-xs text-slate-300 font-semibold">Forward Calls To (optional backup)</label>
+          <input id="settingForwardTo" type="text" placeholder="Leave blank for direct laptop WebRTC"
+            class="w-full rounded-xl bg-slate-950/80 border border-blue-400/25 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
         </div>
-
-        <button onclick="saveSettings()" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-sm font-semibold text-white shadow-lg shadow-sky-900/30 transition active:scale-[0.98]">
+        <div class="space-y-1">
+          <label class="text-xs text-slate-300 font-semibold">Auto Reply Message</label>
+          <textarea id="settingAutoReply" rows="2" placeholder="Optional auto-reply..."
+            class="w-full rounded-xl bg-slate-950/80 border border-blue-400/25 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-400"></textarea>
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs text-slate-300 font-semibold">New PIN (leave blank to keep current)</label>
+          <input id="settingNewPin" type="password" inputmode="numeric" maxlength="6" placeholder="••••"
+            class="w-full rounded-xl bg-slate-950/80 border border-blue-400/25 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
+        </div>
+        <div id="settingsStatusText" class="text-xs text-center hidden"></div>
+        <button type="submit" class="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-semibold text-white shadow-lg transition">
           Save Settings
         </button>
-        <p id="settingsSavedMsg" class="text-xs text-emerald-400 text-center font-medium hidden">✓ Settings saved successfully.</p>
-        <p id="settingsErrorMsg" class="text-xs text-rose-400 text-center font-medium hidden"></p>
-      </div>
+      </form>
     </section>
-
   </main>
 
-  <!-- Incoming Call Answer / Decline Modal -->
-  <div id="incomingCallModal" class="hidden fixed inset-0 z-50 ambient-bg flex flex-col items-center justify-between py-14 px-6 safe-top safe-bottom">
-    <div class="text-center space-y-2 mt-6">
-      <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-sky-500/20 border border-sky-400/30 text-sky-300 text-xs font-bold uppercase tracking-widest">
-        <span class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span>
-        Incoming Call
-      </div>
-      <h2 id="incomingCallerNumber" class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight pt-2">Unknown</h2>
-      <p class="text-xs text-slate-400">Tap Answer to connect &amp; hear voice</p>
+  <!-- Active Call Overlay -->
+  <div id="activeCallOverlay" class="hidden fixed inset-0 z-40 ambient-bg flex flex-col items-center justify-center p-6 gap-6">
+    <div class="text-center space-y-2">
+      <div id="callStatusText" class="inline-block px-4 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-bold uppercase tracking-widest">Calling...</div>
+      <div id="callNumberText" class="text-3xl font-extrabold text-white tracking-wider">+1</div>
+      <div id="callTimerText" class="text-sm font-mono text-slate-300">00:00</div>
+      <div id="callPresetText" class="text-xs text-sky-300">Voice Effect: Normal</div>
+      <div id="callHintText" class="text-xs text-amber-300 max-w-xs mx-auto"></div>
     </div>
-
-    <div class="relative flex items-center justify-center">
-      <span class="absolute w-36 h-36 rounded-full bg-emerald-500/20 animate-ping"></span>
-      <div class="relative w-28 h-28 rounded-full bg-gradient-to-br from-emerald-500 to-sky-600 flex items-center justify-center shadow-2xl border border-white/20">
-        <svg class="w-12 h-12 text-white" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
-        </svg>
-      </div>
-    </div>
-
-    <div class="w-full max-w-xs flex items-center justify-around gap-6 mb-4">
-      <button onclick="declineIncomingCall()" class="flex flex-col items-center gap-1.5 text-xs text-rose-300">
-        <span class="w-16 h-16 rounded-full bg-rose-600 hover:bg-rose-500 flex items-center justify-center text-white shadow-xl">
-          <svg class="w-7 h-7 rotate-[135deg]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
-          </svg>
-        </span>
-        <span>Decline</span>
-      </button>
-
-      <button onclick="answerIncomingCall()" class="flex flex-col items-center gap-1.5 text-xs text-emerald-300">
-        <span class="w-16 h-16 rounded-full bg-emerald-500 hover:bg-emerald-400 flex items-center justify-center text-white shadow-xl">
-          <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
-          </svg>
-        </span>
-        <span>Answer</span>
-      </button>
+    <div class="flex items-center gap-4">
+      <button id="muteBtn" onclick="toggleMute()" class="w-14 h-14 rounded-full bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white">Mute</button>
+      <button onclick="endActiveCall()" class="w-16 h-16 rounded-full bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white shadow-xl">End</button>
+      <button id="speakerBtn" onclick="toggleSpeaker()" class="w-14 h-14 rounded-full bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white">Speaker</button>
     </div>
   </div>
 
-  <!-- Live Outbound/Active Call Screen Overlay -->
-  <div id="callScreenOverlay" class="hidden fixed inset-0 z-50 ambient-bg flex flex-col items-center justify-between py-14 px-6 safe-top safe-bottom">
-    <audio id="remoteAudio" autoplay playsinline></audio>
-    <div class="text-center space-y-2 mt-6">
-      <div id="callStateBadge" class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-bold uppercase tracking-widest">
-        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-        <span id="callStatusText">Calling...</span>
+  <!-- Incoming Call Modal -->
+  <div id="incomingCallModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-xs glass border border-sky-400/30 rounded-[2rem] p-6 text-center space-y-5 shadow-2xl">
+      <div class="text-xs font-bold uppercase tracking-widest text-sky-300 animate-pulse">Incoming Call</div>
+      <div id="incomingFromText" class="text-2xl font-extrabold text-white">+1</div>
+      <div class="flex gap-3">
+        <button onclick="declineIncomingCall()" class="flex-1 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-sm font-bold text-white">Decline</button>
+        <button onclick="answerIncomingCall()" class="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-sm font-bold text-white">Answer</button>
       </div>
-      <h2 id="callScreenNumber" class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight pt-2">+1...</h2>
-      <p id="callTimerText" class="text-sm text-slate-400 font-mono">00:00</p>
-      <p id="callVoiceBadge" class="text-[11px] text-sky-300 font-semibold">Voice Effect: Normal</p>
-      <p id="callAudioHint" class="text-[10px] text-amber-300/90 max-w-xs mx-auto pt-1"></p>
-    </div>
-
-    <div class="relative flex items-center justify-center">
-      <span id="callPulseRing" class="absolute w-36 h-36 rounded-full bg-sky-500/20 animate-ping"></span>
-      <div class="relative w-28 h-28 rounded-full bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-2xl shadow-sky-900/50 border border-white/20">
-        <svg class="w-12 h-12 text-white" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
-        </svg>
-      </div>
-    </div>
-
-    <div class="w-full max-w-xs flex items-center justify-around gap-4 mb-4">
-      <button id="muteCallBtn" onclick="toggleCallMute()" class="flex flex-col items-center gap-1.5 text-xs text-slate-300">
-        <span class="w-14 h-14 rounded-full bg-slate-800/90 border border-white/15 flex items-center justify-center text-white">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
-          </svg>
-        </span>
-        <span id="muteLabel">Mute</span>
-      </button>
-
-      <button onclick="endActiveCall()" class="flex flex-col items-center gap-1.5 text-xs text-rose-300">
-        <span class="w-16 h-16 rounded-full bg-rose-600 hover:bg-rose-500 flex items-center justify-center text-white shadow-xl shadow-rose-900/40">
-          <svg class="w-7 h-7 rotate-[135deg]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
-          </svg>
-        </span>
-        <span>End Call</span>
-      </button>
-
-      <button id="speakerCallBtn" onclick="toggleCallSpeaker()" class="flex flex-col items-center gap-1.5 text-xs text-slate-300">
-        <span class="w-14 h-14 rounded-full bg-slate-800/90 border border-white/15 flex items-center justify-center text-white">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z" />
-          </svg>
-        </span>
-        <span id="speakerLabel">Speaker</span>
-      </button>
     </div>
   </div>
+
+  <audio id="remoteAudio" autoplay playsinline></audio>
 
   <script>
-    let authToken = localStorage.getItem("vn_token") || "";
-    let allMessages = [];
-    let allCalls = [];
-    let activeThread = "";
-    let notifications = [];
-    let lastSmsId = 0;
-    let lastCallId = 0;
-    let notifInitialized = false;
-    let lastPortalCount = 0;
-    let activeVoicePreset = localStorage.getItem("vn_voice_preset") || "Normal";
-    let activePitchSemitones = Number(localStorage.getItem("vn_voice_pitch") || 0);
-    let activeCallSid = "";
-    let incomingCallSid = "";
-    let callStatusPollInterval = null;
+    let authToken = localStorage.getItem("vn_auth_token") || "";
     let telnyxClient = null;
-    let webrtcCall = null;
     let webrtcReady = false;
-    let ringInterval = null;
+    let activeCallObj = null;
+    let activeCallControlId = null;
     let callTimerInterval = null;
+    let callStatusPollInterval = null;
     let callSeconds = 0;
+    let ringInterval = null;
+    let audioCtx = null;
     let isMuted = false;
-    let isSpeaker = false;
-    let ringAudioCtx = null;
+    let isSpeaker = true;
+    let currentVoicePreset = "Normal";
+    let currentPitch = 0;
+    let notifications = [];
+    let seenIncomingCallIds = new Set();
+    let seenInboundMsgIds = new Set();
+    let incomingCallId = null;
+    let incomingFromNumber = "";
+    let pollInterval = null;
 
     function escapeHtml(s) {
-      return String(s || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
+      return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    function headers() {
-      return {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${authToken}`,
-      };
+    // ---------------- PIN Lock Pad ----------------
+    function pinPress(d) {
+      const inp = document.getElementById("pinInput");
+      if (inp && inp.value.length < 6) inp.value += d;
     }
-
-    async function apiFetch(url, options = {}) {
-      const opts = { ...options, headers: { ...headers(), ...(options.headers || {}) } };
-      const res = await fetch(url, opts);
-      if (res.status === 401) {
-        lockApp();
-      }
-      return res;
+    function pinClear() {
+      const inp = document.getElementById("pinInput");
+      if (inp) inp.value = "";
     }
-
-    function switchTab(tab) {
-      const tabs = ["inbox", "dialpad", "settings"];
-      tabs.forEach((t) => {
-        const cap = t.charAt(0).toUpperCase() + t.slice(1);
-        const sec = document.getElementById("tab" + cap);
-        const btn = document.getElementById("tab" + cap + "Btn");
-        if (sec) sec.classList.toggle("hidden", t !== tab);
-        if (btn) {
-          if (t === tab) {
-            btn.className = "px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-[11px] sm:text-xs font-semibold shadow-sm transition whitespace-nowrap";
-          } else {
-            btn.className = "px-2.5 sm:px-3.5 py-1.5 rounded-xl text-slate-300 hover:text-white text-[11px] sm:text-xs font-medium transition whitespace-nowrap";
-          }
-        }
-      });
-      if (tab === "settings") loadSettings();
-      if (tab === "dialpad") loadCalls();
-      if (tab === "inbox") loadMessages();
-    }
-
-    async function initWebRTC() {
-      if (!authToken || telnyxClient) return;
-      try {
-        const res = await apiFetch("/api/telnyx/webrtc-token");
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!data.enabled || !data.token || typeof TelnyxWebRTC === "undefined") return;
-
-        telnyxClient = new TelnyxWebRTC.TelnyxRTC({ login_token: data.token });
-        telnyxClient.remoteElement = "remoteAudio";
-
-        telnyxClient.on("telnyx.ready", () => {
-          webrtcReady = true;
-          console.log("[WebRTC] Connected and ready for two-way laptop audio.");
-        });
-
-        telnyxClient.on("telnyx.notification", (notification) => {
-          if (notification.type !== "callUpdate") return;
-          const call = notification.call;
-          if (!call) return;
-
-          if (call.state === "ringing" && call.direction === "inbound") {
-            webrtcCall = call;
-            showIncomingCallModal(call.options.remoteCallerNumber || "Incoming Call", call.id || "");
-          } else if (call.state === "ringing" && call.direction === "outbound") {
-            document.getElementById("callStatusText").textContent = "Ringing...";
-          } else if (call.state === "active") {
-            webrtcCall = call;
-            document.getElementById("callAudioHint").textContent = "Two-way laptop audio connected (WebRTC).";
-            startConnectedTimer();
-          } else if (call.state === "hangup" || call.state === "destroy") {
-            webrtcCall = null;
-            endActiveCall(true);
-          }
-        });
-
-        telnyxClient.connect();
-      } catch (err) {
-        console.warn("[WebRTC] Init failed:", err);
-      }
+    function pinBackspace() {
+      const inp = document.getElementById("pinInput");
+      if (inp) inp.value = inp.value.slice(0, -1);
     }
 
     async function unlockApp(e) {
-      e.preventDefault();
+      if (e) e.preventDefault();
       const pin = document.getElementById("pinInput").value.trim();
-      const errEl = document.getElementById("pinError");
+      const err = document.getElementById("pinError");
       try {
         const res = await fetch("/api/auth/login", {
           method: "POST",
@@ -1082,247 +805,239 @@ async def serve_app():
           body: JSON.stringify({ pin }),
         });
         if (!res.ok) {
-          errEl.classList.remove("hidden");
+          err.classList.remove("hidden");
           return;
         }
         const data = await res.json();
         authToken = data.token;
-        localStorage.setItem("vn_token", authToken);
-        errEl.classList.add("hidden");
+        localStorage.setItem("vn_auth_token", authToken);
+        err.classList.add("hidden");
+        document.getElementById("pinInput").value = "";
         document.getElementById("lockScreen").classList.add("hidden");
-        pollAllAlerts();
-        loadSettings();
-        initWebRTC();
-      } catch (err) {
-        errEl.classList.remove("hidden");
+        onUnlocked();
+      } catch (ex) {
+        err.classList.remove("hidden");
       }
     }
 
     function lockApp() {
       authToken = "";
-      localStorage.removeItem("vn_token");
-      document.getElementById("pinInput").value = "";
+      localStorage.removeItem("vn_auth_token");
+      if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
+      stopRingTone();
       document.getElementById("lockScreen").classList.remove("hidden");
     }
 
-    function pinPress(digit) {
-      const inp = document.getElementById("pinInput");
-      if (inp) inp.value += digit;
+    async function apiFetch(url, options = {}) {
+      const headers = Object.assign({}, options.headers || {});
+      if (authToken) headers["Authorization"] = "Bearer " + authToken;
+      const res = await fetch(url, Object.assign({}, options, { headers }));
+      if (res.status === 401) {
+        lockApp();
+      }
+      return res;
     }
 
-    function pinBackspace() {
-      const inp = document.getElementById("pinInput");
-      if (inp) inp.value = inp.value.slice(0, -1);
+    function onUnlocked() {
+      loadSettings();
+      loadMessages();
+      loadCalls();
+      initWebRTC();
+      if (pollInterval) clearInterval(pollInterval);
+      pollInterval = setInterval(pollAllAlerts, 3000);
     }
 
+    // ---------------- Tabs ----------------
+    function switchTab(tab) {
+      ["dialer", "messages", "calls", "settings"].forEach((t) => {
+        document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
+        const btn = document.getElementById("tabBtn-" + t);
+        if (t === tab) {
+          btn.className = "flex-1 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-white text-xs font-semibold transition";
+        } else {
+          btn.className = "flex-1 py-2 rounded-xl text-slate-300 hover:text-white text-xs font-medium transition";
+        }
+      });
+      if (tab === "messages") loadMessages();
+      if (tab === "calls") loadCalls();
+      if (tab === "settings") loadSettings();
+    }
+
+    // ---------------- Dialer & Voice Presets ----------------
+    function dialPress(ch) {
+      const inp = document.getElementById("dialInput");
+      if (inp) inp.value += ch;
+    }
+
+    function selectVoicePreset(name, pitch) {
+      currentVoicePreset = name;
+      currentPitch = pitch;
+      document.getElementById("callPresetText").textContent = `Voice Effect: ${name} (${pitch} st)`;
+    }
+
+    // ---------------- Notifications ----------------
     function toggleNotifPanel() {
-      const panel = document.getElementById("notifPanel");
-      if (!panel) return;
-      panel.classList.toggle("hidden");
+      document.getElementById("notifPanel").classList.toggle("hidden");
     }
-
     function clearNotifs() {
       notifications = [];
-      const badge = document.getElementById("notifBadge");
-      if (badge) { badge.classList.add("hidden"); badge.textContent = "0"; }
       renderNotifList();
     }
-
-    function pushNotification(title, body, type) {
-      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      notifications.unshift({ title, body, type: type || "sms", time });
-      if (notifications.length > 30) notifications.pop();
-      const badge = document.getElementById("notifBadge");
-      if (badge) {
-        const count = Number(badge.textContent || 0) + 1;
-        badge.textContent = String(count);
-        badge.classList.remove("hidden");
-      }
+    function pushNotification(title, body) {
+      notifications.unshift({ title, body, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
       renderNotifList();
     }
-
     function renderNotifList() {
-      const el = document.getElementById("notifList");
-      if (!el) return;
-      if (!notifications.length) {
-        el.innerHTML = `<div class="py-6 px-3 text-center text-slate-400">No new notifications yet.</div>`;
-        return;
+      const badge = document.getElementById("notifBadge");
+      const list = document.getElementById("notifList");
+      if (notifications.length > 0) {
+        badge.textContent = String(notifications.length);
+        badge.classList.remove("hidden");
+        list.innerHTML = notifications.map((n) =>
+          `<div class="p-2.5 rounded-xl bg-slate-900/80 border border-white/10"><div class="flex justify-between font-semibold text-white"><span>${escapeHtml(n.title)}</span><span class="text-[10px] text-slate-400">${n.time}</span></div><div class="text-slate-300 mt-0.5">${escapeHtml(n.body)}</div></div>`
+        ).join("");
+      } else {
+        badge.classList.add("hidden");
+        list.innerHTML = `<div class="text-center text-slate-400 py-4">No notifications yet.</div>`;
       }
-      el.innerHTML = notifications.map((n) => `
-        <div class="p-2.5 rounded-xl hover:bg-white/5 transition">
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-semibold text-white truncate">${escapeHtml(n.title)}</span>
-            <span class="text-[10px] text-slate-400 shrink-0">${escapeHtml(n.time || "")}</span>
-          </div>
-          <div class="text-[11px] text-slate-300 mt-0.5 truncate">${escapeHtml(n.body || "")}</div>
-        </div>
-      `).join("");
     }
 
-    // Messages
+    // ---------------- Settings ----------------
+    async function loadSettings() {
+      try {
+        const res = await apiFetch("/api/settings");
+        if (!res.ok) return;
+        const d = await res.json();
+        document.getElementById("settingDnd").checked = !!d.dnd;
+        document.getElementById("settingForwardTo").value = d.forward_to || "";
+        document.getElementById("settingAutoReply").value = d.auto_reply || "";
+      } catch (e) {}
+    }
+
+    async function saveSettings(e) {
+      e.preventDefault();
+      const st = document.getElementById("settingsStatusText");
+      st.classList.remove("hidden", "text-emerald-300", "text-rose-400");
+      st.textContent = "Saving...";
+      try {
+        const res = await apiFetch("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            dnd: document.getElementById("settingDnd").checked,
+            forward_to: document.getElementById("settingForwardTo").value.trim(),
+            auto_reply: document.getElementById("settingAutoReply").value.trim(),
+            new_pin: document.getElementById("settingNewPin").value.trim(),
+          }),
+        });
+        if (res.ok) {
+          document.getElementById("settingNewPin").value = "";
+          st.classList.add("text-emerald-300");
+          st.textContent = "Settings saved!";
+        } else {
+          const d = await res.json().catch(() => ({}));
+          st.classList.add("text-rose-400");
+          st.textContent = d.detail || "Failed to save settings.";
+        }
+      } catch (ex) {
+        st.classList.add("text-rose-400");
+        st.textContent = "Network error while saving settings.";
+      }
+    }
+
+    // ---------------- Messages (SMS) ----------------
     function startNewThread() {
-      activeThread = "";
-      document.getElementById("activeThreadTitle").textContent = "New Message";
       document.getElementById("smsToInput").value = "";
       document.getElementById("smsToInput").focus();
-      document.getElementById("msgList").innerHTML = `<div class="text-center text-xs text-slate-400 py-8">Enter a phone number below to start texting.</div>`;
-    }
-
-    function openThread(num) {
-      activeThread = num;
-      document.getElementById("activeThreadTitle").textContent = num;
-      document.getElementById("smsToInput").value = num;
-      renderMessages();
-    }
-
-    function renderThreads() {
-      const el = document.getElementById("threadList");
-      if (!el) return;
-      const seen = new Map();
-      allMessages.forEach((m) => {
-        const peer = m.direction === "inbound" ? m.from_number : m.to_number;
-        if (peer && !seen.has(peer)) seen.set(peer, m);
-      });
-      const peers = Array.from(seen.entries());
-      if (!peers.length) {
-        el.innerHTML = `<div class="p-4 text-xs text-slate-500 text-center">No messages yet.</div>`;
-        return;
-      }
-      el.innerHTML = peers.map(([peer, m]) => `
-        <button type="button" onclick="openThread('${escapeHtml(peer)}')" class="w-full text-left px-3 py-2.5 hover:bg-white/5 transition ${peer === activeThread ? 'bg-sky-500/15 border-l-2 border-sky-400' : ''}">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-bold text-white truncate">${escapeHtml(peer)}</span>
-            <span class="text-[10px] text-slate-400 shrink-0">${new Date(m.received_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-          </div>
-          <div class="text-[11px] text-slate-400 truncate mt-0.5">${escapeHtml(m.body || "")}</div>
-        </button>
-      `).join("");
-    }
-
-    function renderMessages() {
-      const el = document.getElementById("msgList");
-      if (!el) return;
-      if (!activeThread) {
-        el.innerHTML = `<div class="text-center text-xs text-slate-400 py-8">Select a conversation or tap <strong>+ New</strong>.</div>`;
-        return;
-      }
-      const list = allMessages
-        .filter((m) => (m.direction === "inbound" ? m.from_number : m.to_number) === activeThread)
-        .slice()
-        .reverse();
-      el.innerHTML = list.map((m) => {
-        const out = m.direction === "outbound";
-        return `
-          <div class="flex ${out ? 'justify-end' : 'justify-start'}">
-            <div class="max-w-[82%] px-3.5 py-2 rounded-2xl text-sm ${out ? 'bg-gradient-to-r from-sky-500 to-indigo-600 text-white' : 'bg-slate-800/90 border border-white/10 text-slate-100'}">
-              <div>${escapeHtml(m.body || "")}</div>
-              <div class="text-[10px] opacity-70 mt-1 text-right">${new Date(m.received_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
-            </div>
-          </div>
-        `;
-      }).join("");
-      el.scrollTop = el.scrollHeight;
     }
 
     async function loadMessages() {
-      if (!authToken) return;
-      const res = await apiFetch("/api/messages");
-      if (!res.ok) return;
-      const data = await res.json();
-      allMessages = data.messages || [];
-      if (!activeThread && allMessages.length) {
-        const first = allMessages[0];
-        activeThread = first.direction === "inbound" ? first.from_number : first.to_number;
-        document.getElementById("activeThreadTitle").textContent = activeThread;
-        document.getElementById("smsToInput").value = activeThread;
-      }
-      renderThreads();
-      renderMessages();
+      try {
+        const res = await apiFetch("/api/messages");
+        if (!res.ok) return;
+        const d = await res.json();
+        const box = document.getElementById("messagesList");
+        const msgs = d.messages || [];
+        if (msgs.length === 0) {
+          box.innerHTML = `<div class="text-center text-xs text-slate-400 py-8">No messages yet.</div>`;
+          return;
+        }
+        box.innerHTML = msgs.map((m) => {
+          const isOut = m.direction === "outbound";
+          const align = isOut ? "justify-end" : "justify-start";
+          const bubble = isOut ? "bg-sky-600/80 text-white" : "bg-slate-800 text-slate-100 border border-white/10";
+          const peer = isOut ? m.to : m.from;
+          return `<div class="flex ${align}"><div class="max-w-[82%] px-3.5 py-2 rounded-2xl ${bubble} text-xs"><div class="text-[10px] opacity-70 mb-0.5">${escapeHtml(peer)}</div><div>${escapeHtml(m.body)}</div></div></div>`;
+        }).join("");
+        box.scrollTop = box.scrollHeight;
+      } catch (e) {}
     }
 
     async function sendSms(e) {
       e.preventDefault();
       const to = document.getElementById("smsToInput").value.trim();
       const body = document.getElementById("smsBodyInput").value.trim();
-      const errEl = document.getElementById("smsStatusMsg");
-      if (errEl) errEl.classList.add("hidden");
+      const st = document.getElementById("smsStatusText");
       if (!to || !body) return;
+      st.classList.remove("hidden", "text-emerald-300", "text-rose-400");
+      st.textContent = "Sending...";
       try {
         const res = await apiFetch("/api/messages/send", {
           method: "POST",
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ to, body }),
         });
+        const d = await res.json().catch(() => ({}));
         if (res.ok) {
           document.getElementById("smsBodyInput").value = "";
-          activeThread = to;
-          document.getElementById("activeThreadTitle").textContent = to;
-          await loadMessages();
-        } else if (errEl) {
-          errEl.textContent = "Could not send message. Please log in again and check the number.";
-          errEl.classList.remove("hidden");
+          st.classList.add("text-emerald-300");
+          st.textContent = "Message sent!";
+          loadMessages();
+        } else {
+          st.classList.add("text-rose-400");
+          st.textContent = d.detail || "Failed to send SMS.";
         }
-      } catch (err) {
-        if (errEl) {
-          errEl.textContent = "Network error while sending SMS.";
-          errEl.classList.remove("hidden");
-        }
+      } catch (ex) {
+        st.classList.add("text-rose-400");
+        st.textContent = "Network error sending SMS.";
       }
     }
 
-    // Dialpad & Voice Effects
-    function dialPress(digit) {
-      const inp = document.getElementById("dialNumber");
-      if (inp) inp.value += digit;
-    }
-
-    function selectVoicePreset(name, semitones) {
-      activeVoicePreset = name;
-      activePitchSemitones = Number(semitones);
-      localStorage.setItem("vn_voice_preset", name);
-      localStorage.setItem("vn_voice_pitch", String(activePitchSemitones));
-      const slider = document.getElementById("pitchSlider");
-      if (slider) slider.value = String(activePitchSemitones);
-      const pitchLbl = document.getElementById("pitchValueLabel");
-      if (pitchLbl) pitchLbl.textContent = `${activePitchSemitones > 0 ? "+" : ""}${activePitchSemitones} semitones`;
-      const presetLbl = document.getElementById("activePresetLabel");
-      if (presetLbl) presetLbl.textContent = name;
-      document.querySelectorAll(".voice-preset-btn").forEach((btn) => {
-        if (btn.getAttribute("data-preset") === name) {
-          btn.className = "voice-preset-btn px-3 py-2 rounded-xl bg-sky-500 text-white text-xs font-semibold transition";
-        } else {
-          btn.className = "voice-preset-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition";
+    // ---------------- Calls & WebRTC ----------------
+    async function loadCalls() {
+      try {
+        const res = await apiFetch("/api/calls");
+        if (!res.ok) return;
+        const d = await res.json();
+        const box = document.getElementById("callsList");
+        const calls = (d.calls || []).slice().reverse();
+        if (calls.length === 0) {
+          box.innerHTML = `<div class="text-center text-xs text-slate-400 py-8">No calls yet.</div>`;
+          return;
         }
-      });
+        box.innerHTML = calls.map((c) =>
+          `<div class="p-3 rounded-xl bg-slate-900/70 border border-white/10 flex items-center justify-between text-xs"><div><div class="font-bold text-white">${escapeHtml(c.direction === 'outbound' ? c.to : c.from)}</div><div class="text-[10px] text-slate-400">${escapeHtml(c.direction)} • ${escapeHtml(c.status)}</div></div></div>`
+        ).join("");
+      } catch (e) {}
     }
 
-    function updatePitchSlider(val) {
-      activePitchSemitones = Number(val);
-      localStorage.setItem("vn_voice_pitch", String(activePitchSemitones));
-      const pitchLbl = document.getElementById("pitchValueLabel");
-      if (pitchLbl) pitchLbl.textContent = `${activePitchSemitones > 0 ? "+" : ""}${activePitchSemitones} semitones`;
+    async function clearCallLogs() {
+      await apiFetch("/api/calls", { method: "DELETE" });
+      loadCalls();
     }
 
-    // Ringtone & Call UI
     function playRingTonePulse() {
       try {
-        if (!ringAudioCtx) {
-          ringAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        }
-        const now = ringAudioCtx.currentTime;
-        const osc1 = ringAudioCtx.createOscillator();
-        const osc2 = ringAudioCtx.createOscillator();
-        const gain = ringAudioCtx.createGain();
-        osc1.frequency.value = 440;
-        osc2.frequency.value = 480;
-        gain.gain.setValueAtTime(0.08, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
-        osc1.connect(gain);
-        osc2.connect(gain);
-        gain.connect(ringAudioCtx.destination);
-        osc1.start(now);
-        osc2.start(now);
-        osc1.stop(now + 1.2);
-        osc2.stop(now + 1.2);
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = 440;
+        gain.gain.value = 0.08;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        setTimeout(() => { try { osc.stop(); } catch (e) {} }, 400);
       } catch (e) {}
     }
 
@@ -1340,300 +1055,214 @@ async def serve_app():
         const s = String(callSeconds % 60).padStart(2, "0");
         document.getElementById("callTimerText").textContent = `${m}:${s}`;
       }, 1000);
+    }
+
     function startRingingUI(num, callSid, liveMode, skipRing = false) {
-      activeCallSid = callSid || "";
+      activeCallControlId = callSid;
       callSeconds = 0;
-      isMuted = false;
-      document.getElementById("callScreenNumber").textContent = num;
-      document.getElementById("callStatusText").textContent = skipRing ? "Connected" : "Calling...";
+      document.getElementById("callNumberText").textContent = num;
       document.getElementById("callTimerText").textContent = "00:00";
-      document.getElementById("callVoiceBadge").textContent = `Voice Effect: ${activeVoicePreset} (${activePitchSemitones > 0 ? "+" : ""}${activePitchSemitones} st)`;
-      document.getElementById("callAudioHint").textContent = liveMode
-        ? (skipRing ? "Call answered! Connecting audio..." : "Waiting for Telnyx call.answered webhook...")
-        : "Set TELNYX_CREDENTIAL_CONNECTION_ID in Render for direct laptop audio.";
-      document.getElementById("callPulseRing").classList.remove("hidden");
-      document.getElementById("callScreenOverlay").classList.remove("hidden");
-      document.getElementById("muteLabel").textContent = "Mute";
+      document.getElementById("callPresetText").textContent = `Voice Effect: ${currentVoicePreset} (${currentPitch} st)`;
+      document.getElementById("callHintText").textContent = liveMode ? "" : "Waiting for Telnyx call.answered webhook...";
+      document.getElementById("activeCallOverlay").classList.remove("hidden");
 
       stopRingTone();
-      if (!skipRing) {
+      if (skipRing) {
+        document.getElementById("callStatusText").textContent = "Connected";
+        startConnectedTimer();
+      } else {
+        document.getElementById("callStatusText").textContent = "Calling...";
         playRingTonePulse();
         ringInterval = setInterval(playRingTonePulse, 3000);
       }
+    }
 
-      if (callStatusPollInterval) clearInterval(callStatusPollInterval);
-      if (activeCallSid) {
-        callStatusPollInterval = setInterval(async () => {
-          try {
-            const res = await apiFetch(`/api/calls/${encodeURIComponent(activeCallSid)}/status`);
-            if (!res.ok) return;
-            const st = await res.json();
-            if (st.status === "ringing") {
-              document.getElementById("callStatusText").textContent = "Ringing...";
-            } else if (st.status === "answered") {
-              document.getElementById("callAudioHint").textContent = "Call answered! Audio connected via Telnyx.";
+    async function initWebRTC() {
+      const statusEl = document.getElementById("webrtcStatus");
+      try {
+        const res = await apiFetch("/api/telnyx/webrtc-token");
+        if (!res.ok) {
+          statusEl.textContent = "Bridge mode (no WebRTC token)";
+          return;
+        }
+        const data = await res.json();
+        if (!window.TelnyxWebRTC || !data.token) {
+          statusEl.textContent = "Bridge mode";
+          return;
+        }
+        telnyxClient = new TelnyxWebRTC.TelnyxRTC({ login_token: data.token });
+        telnyxClient.remoteElement = "remoteAudio";
+        telnyxClient.on("telnyx.ready", () => {
+          webrtcReady = true;
+          statusEl.textContent = "WebRTC Ready (laptop audio)";
+          statusEl.className = "text-[10px] text-emerald-300 truncate";
+          console.log("[WebRTC] Connected and ready for two-way laptop audio.");
+        });
+        telnyxClient.on("telnyx.notification", (notification) => {
+          if (notification.type === "callUpdate") {
+            const call = notification.call;
+            if (call.state === "active") {
+              stopRingTone();
               startConnectedTimer();
-            } else if (st.status === "hangup") {
-              endActiveCall(true);
+            } else if (call.state === "hangup" || call.state === "destroy") {
+              resetCallUI();
+            } else if (call.state === "ringing" && call.direction === "inbound") {
+              activeCallObj = call;
+              showIncomingCallModal(call.options.remoteCallerNumber || "Unknown", call.id);
             }
-          } catch (e) {}
-        }, 1500);
+          }
+        });
+        telnyxClient.connect();
+      } catch (e) {
+        console.warn("[WebRTC] Init failed:", e);
+        statusEl.textContent = "Bridge mode";
       }
     }
 
-    function showIncomingCallModal(fromNum, callSid) {
-      incomingCallSid = callSid;
-      document.getElementById("incomingCallerNumber").textContent = fromNum;
+    async function placeOutboundCall() {
+      let num = document.getElementById("dialInput").value.trim();
+      if (!num) return;
+      if (!num.startsWith("+")) num = "+1" + num.replace(/\D/g, "");
+      if (webrtcReady && telnyxClient) {
+        try {
+          activeCallObj = telnyxClient.newCall({ destinationNumber: num, audio: true, video: false });
+          startRingingUI(num, activeCallObj.id || "webrtc", true, false);
+          return;
+        } catch (e) {
+          console.warn("[WebRTC] newCall failed, falling back to API:", e);
+        }
+      }
+      try {
+        const res = await apiFetch("/api/calls/outbound", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ to: num }),
+        });
+        const d = await res.json();
+        if (res.ok && d.call) {
+          startRingingUI(num, d.call.call_control_id, false, false);
+        }
+      } catch (e) {}
+    }
+
+    function showIncomingCallModal(fromNum, callId) {
+      incomingFromNumber = fromNum;
+      incomingCallId = callId;
+      document.getElementById("incomingFromText").textContent = fromNum;
       document.getElementById("incomingCallModal").classList.remove("hidden");
-      playRingTonePulse();
       stopRingTone();
+      playRingTonePulse();
       ringInterval = setInterval(playRingTonePulse, 3000);
     }
 
     async function answerIncomingCall() {
       stopRingTone();
       document.getElementById("incomingCallModal").classList.add("hidden");
-      const num = document.getElementById("incomingCallerNumber").textContent;
-      if (webrtcCall && typeof webrtcCall.answer === "function") {
-        webrtcCall.answer();
-        startRingingUI(num, incomingCallSid, true, true);
-        document.getElementById("callAudioHint").textContent = "Two-way laptop audio connected (WebRTC).";
-        startConnectedTimer();
+      if (activeCallObj && typeof activeCallObj.answer === "function") {
+        activeCallObj.answer();
+        startRingingUI(incomingFromNumber, incomingCallId, true, true);
         return;
       }
-      if (incomingCallSid) {
-        try {
-          await apiFetch("/api/calls/answer", {
-            method: "POST",
-            body: JSON.stringify({ call_sid: incomingCallSid }),
-          });
-        } catch (e) {}
-      }
-      startRingingUI(num, incomingCallSid, true, true);
-      startConnectedTimer();
+      startRingingUI(incomingFromNumber, incomingCallId, false, true);
+      await apiFetch("/api/calls/answer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ call_control_id: incomingCallId }),
+      });
     }
 
     async function declineIncomingCall() {
       stopRingTone();
       document.getElementById("incomingCallModal").classList.add("hidden");
-      if (webrtcCall && typeof webrtcCall.hangup === "function") {
-        webrtcCall.hangup();
-        webrtcCall = null;
+      if (activeCallObj && typeof activeCallObj.hangup === "function") {
+        activeCallObj.hangup();
+      } else if (incomingCallId) {
+        await apiFetch("/api/calls/hangup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ call_control_id: incomingCallId }),
+        });
       }
-      if (incomingCallSid) {
-        try {
-          await apiFetch("/api/calls/hangup", {
-            method: "POST",
-            body: JSON.stringify({ call_sid: incomingCallSid }),
-          });
-        } catch (e) {}
-      }
-      incomingCallSid = "";
+      resetCallUI();
     }
 
-    function toggleCallMute() {
-      isMuted = !isMuted;
-      if (webrtcCall) {
-        if (isMuted && typeof webrtcCall.muteAudio === "function") webrtcCall.muteAudio();
-        else if (!isMuted && typeof webrtcCall.unmuteAudio === "function") webrtcCall.unmuteAudio();
+    async function endActiveCall() {
+      stopRingTone();
+      if (activeCallObj && typeof activeCallObj.hangup === "function") {
+        activeCallObj.hangup();
+      } else if (activeCallControlId) {
+        await apiFetch("/api/calls/hangup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ call_control_id: activeCallControlId }),
+        });
       }
-      document.getElementById("muteLabel").textContent = isMuted ? "Muted" : "Mute";
+      resetCallUI();
     }
 
-    function toggleCallSpeaker() {
-      isSpeaker = !isSpeaker;
-      document.getElementById("speakerLabel").textContent = isSpeaker ? "Speaker On" : "Speaker";
-    }
-
-    async function endActiveCall(skipApi) {
+    function resetCallUI() {
       stopRingTone();
       if (callTimerInterval) { clearInterval(callTimerInterval); callTimerInterval = null; }
       if (callStatusPollInterval) { clearInterval(callStatusPollInterval); callStatusPollInterval = null; }
-      if (webrtcCall && !skipApi) {
-        try { webrtcCall.hangup(); } catch (e) {}
-        webrtcCall = null;
+      activeCallObj = null;
+      activeCallControlId = null;
+      document.getElementById("activeCallOverlay").classList.add("hidden");
+      document.getElementById("incomingCallModal").classList.add("hidden");
+    }
+
+    function toggleMute() {
+      isMuted = !isMuted;
+      if (activeCallObj && typeof activeCallObj.muteAudio === "function") {
+        isMuted ? activeCallObj.muteAudio() : activeCallObj.unmuteAudio();
       }
-      if (!skipApi && activeCallSid) {
-        try {
-          await apiFetch("/api/calls/hangup", {
-            method: "POST",
-            body: JSON.stringify({ call_sid: activeCallSid }),
-          });
-        } catch (e) {}
-      }
-      activeCallSid = "";
-      document.getElementById("callScreenOverlay").classList.add("hidden");
+      document.getElementById("muteBtn").textContent = isMuted ? "Muted" : "Mute";
     }
 
-    async function placeCall() {
-      const to = document.getElementById("dialNumber").value.trim();
-      if (!to) return;
-      if (telnyxClient && webrtcReady) {
-        try {
-          webrtcCall = telnyxClient.newCall({
-            destinationNumber: to,
-            callerNumber: "+12024577154",
-          });
-          startRingingUI(to, "", true);
-          document.getElementById("callAudioHint").textContent = "Calling directly via laptop mic & speakers (WebRTC)...";
-          return;
-        } catch (err) {
-          console.warn("[WebRTC] Outbound fallback to API:", err);
-        }
-      }
-      try {
-        const res = await apiFetch("/api/calls/outbound", {
-          method: "POST",
-          body: JSON.stringify({ to }),
-        });
-        const data = await res.json();
-        startRingingUI(to, data.call_sid || "", !!data.live_mode);
-      } catch (e) {
-        startRingingUI(to, "", false);
-      }
-      await loadCalls();
+    function toggleSpeaker() {
+      isSpeaker = !isSpeaker;
+      const el = document.getElementById("remoteAudio");
+      if (el) el.muted = !isSpeaker;
+      document.getElementById("speakerBtn").textContent = isSpeaker ? "Speaker" : "Off";
     }
 
-    async function loadCalls() {
-      if (!authToken) return;
-      const res = await apiFetch("/api/calls");
-      if (!res.ok) return;
-      const data = await res.json();
-      allCalls = data.calls || [];
-      const el = document.getElementById("callList");
-      if (!el) return;
-      el.innerHTML = allCalls.length ? allCalls.map((c) => `
-        <div class="p-2.5 rounded-xl bg-slate-950/60 border border-white/5 flex items-center justify-between">
-          <div>
-            <div class="font-semibold text-white">${escapeHtml(c.direction === 'inbound' ? c.from_number : c.to_number)}</div>
-            <div class="text-[10px] text-slate-400">${escapeHtml(c.direction)} &bull; ${escapeHtml(c.status)}</div>
-          </div>
-          <span class="text-[10px] text-slate-400">${new Date(c.started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-        </div>
-      `).join("") : `<div class="text-slate-500 text-center py-4">No calls yet.</div>`;
-    }
-
-    async function clearCalls() {
-      await apiFetch("/api/calls", { method: "DELETE" });
-      await loadCalls();
-    }
-
-    async function loadSettings() {
-      if (!authToken) return;
-      const res = await apiFetch("/api/settings");
-      if (!res.ok) return;
-      const s = await res.json();
-      document.getElementById("setDnd").checked = !!s.dnd;
-      document.getElementById("setForward").value = s.forward_number || "";
-      document.getElementById("setAutoReply").value = s.auto_reply || "";
-    }
-
-    async function saveSettings() {
-      const okMsg = document.getElementById("settingsSavedMsg");
-      const errMsg = document.getElementById("settingsErrorMsg");
-      if (okMsg) okMsg.classList.add("hidden");
-      if (errMsg) errMsg.classList.add("hidden");
-
-      const payload = {
-        dnd: document.getElementById("setDnd").checked,
-        forward_number: document.getElementById("setForward").value.trim(),
-        auto_reply: document.getElementById("setAutoReply").value.trim(),
-      };
-      const pin = document.getElementById("setPin").value.trim();
-      if (pin.length >= 4) payload.app_pin = pin;
-      try {
-        const res = await apiFetch("/api/settings", {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-        if (res.ok) {
-          document.getElementById("setPin").value = "";
-          if (okMsg) {
-            okMsg.classList.remove("hidden");
-            setTimeout(() => okMsg.classList.add("hidden"), 2500);
-          }
-        } else if (errMsg) {
-          errMsg.textContent = "Failed to save settings. Please unlock with your PIN and try again.";
-          errMsg.classList.remove("hidden");
-        }
-      } catch (err) {
-        if (errMsg) {
-          errMsg.textContent = "Network error while saving settings.";
-          errMsg.classList.remove("hidden");
-        }
-      }
-    }
-
-    async function checkPortalNotifications() {
-      try {
-        const res = await fetch("/api/portal/state?client_id=default");
-        if (!res.ok) return;
-        const data = await res.json();
-        const msgs = data.messages || [];
-        if (notifInitialized && msgs.length > lastPortalCount) {
-          const newest = msgs[msgs.length - 1];
-          if (newest && newest.sender === "client") {
-            pushNotification("Portal Client Message", newest.body || "", "portal");
-          }
-        }
-        lastPortalCount = msgs.length;
-      } catch (e) {}
-    }
-
+    // ---------------- Live Polling ----------------
     async function pollAllAlerts() {
       if (!authToken) return;
       try {
-        await loadMessages();
-        await loadCalls();
-        await checkPortalNotifications();
-
-        if (allMessages.length) {
-          const maxSms = Math.max(...allMessages.map((m) => m.id || 0));
-          if (!notifInitialized) {
-            allMessages.filter((m) => m.direction === "inbound").slice(0, 5).forEach((m) => {
-              const time = new Date(m.received_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-              notifications.push({ title: `SMS from ${m.from_number}`, body: m.body || "", type: "sms", time });
-            });
-            renderNotifList();
-          } else if (maxSms > lastSmsId) {
-            allMessages.filter((m) => (m.id || 0) > lastSmsId && m.direction === "inbound").forEach((m) => {
-              pushNotification(`New SMS from ${m.from_number}`, m.body || "", "sms");
-            });
-          }
-          lastSmsId = Math.max(lastSmsId, maxSms);
+        const [mRes, cRes] = await Promise.all([apiFetch("/api/messages"), apiFetch("/api/calls")]);
+        if (mRes.ok) {
+          const md = await mRes.json();
+          const msgs = md.messages || [];
+          msgs.forEach((m) => {
+            if (m.direction === "inbound" && m.id && !seenInboundMsgIds.has(m.id)) {
+              seenInboundMsgIds.add(m.id);
+              pushNotification("New SMS from " + m.from, m.body);
+            }
+          });
         }
-
-        if (allCalls.length) {
-          const maxCall = Math.max(...allCalls.map((c) => c.id || 0));
-          if (!notifInitialized) {
-            allCalls.filter((c) => c.direction === "inbound").slice(0, 5).forEach((c) => {
-              const time = new Date(c.started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-              notifications.push({ title: `Call from ${c.from_number}`, body: `Status: ${c.status}`, type: "call", time });
-            });
-            renderNotifList();
-          } else if (maxCall > lastCallId) {
-            allCalls.filter((c) => (c.id || 0) > lastCallId && c.direction === "inbound").forEach((c) => {
-              pushNotification("Incoming Call", `${c.from_number} (${c.status})`, "call");
-              if (c.status === "initiated" || c.status === "ringing") {
-                showIncomingCallModal(c.from_number, c.call_sid);
-              }
-            });
-          }
-          lastCallId = Math.max(lastCallId, maxCall);
+        if (cRes.ok) {
+          const cd = await cRes.json();
+          const calls = cd.calls || [];
+          calls.forEach((c) => {
+            if (c.direction === "inbound" && c.status === "ringing" && !seenIncomingCallIds.has(c.call_control_id)) {
+              seenIncomingCallIds.add(c.call_control_id);
+              showIncomingCallModal(c.from, c.call_control_id);
+            }
+            if (activeCallControlId && c.call_control_id === activeCallControlId) {
+              if (c.status === "answered") startConnectedTimer();
+              if (c.status === "completed") resetCallUI();
+            }
+          });
         }
-        notifInitialized = true;
       } catch (e) {}
     }
 
-    selectVoicePreset(activeVoicePreset, activePitchSemitones);
-
+    // Boot
     if (authToken) {
       document.getElementById("lockScreen").classList.add("hidden");
-      pollAllAlerts();
-      loadSettings();
-      initWebRTC();
+      onUnlocked();
     }
-    setInterval(pollAllAlerts, 4000);
   </script>
 </body>
-</html>""")
+</html>"""
+    return HTMLResponse(content=html)
