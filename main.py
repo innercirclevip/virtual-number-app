@@ -794,6 +794,54 @@ async def serve_app():
       document.getElementById("lockScreen").classList.remove("hidden");
     }}
 
+    function pinTap(digit) {{
+      const inp = document.getElementById("pinInput");
+      if (!inp) return;
+      inp.value = (inp.value + String(digit)).slice(0, 8);
+      document.getElementById("pinError").classList.add("hidden");
+    }}
+
+    function pinClear() {{
+      const inp = document.getElementById("pinInput");
+      if (!inp) return;
+      inp.value = "";
+      document.getElementById("pinError").classList.add("hidden");
+    }}
+
+    function pinBackspace() {{
+      const inp = document.getElementById("pinInput");
+      if (!inp) return;
+      inp.value = inp.value.slice(0, -1);
+      document.getElementById("pinError").classList.add("hidden");
+    }}
+
+    function switchTab(tab) {{
+      ["dialer", "messages", "settings"].forEach((id) => {{
+        const view = document.getElementById("view-" + id);
+        const btn = document.getElementById("tab-" + id);
+        if (view) view.classList.toggle("hidden", id !== tab);
+        if (btn) {{
+          btn.className = id === tab
+            ? "px-3 py-1.5 rounded-xl bg-sky-500 text-white text-xs font-semibold"
+            : "px-3 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium";
+        }}
+      }});
+      if (tab === "messages" || tab === "dialer") pollAllAlerts();
+      if (tab === "settings") loadSettings();
+    }}
+
+    function dialTap(ch) {{
+      const inp = document.getElementById("dialInput");
+      if (!inp) return;
+      inp.value = (inp.value || "") + String(ch);
+    }}
+
+    function dialBackspace() {{
+      const inp = document.getElementById("dialInput");
+      if (!inp) return;
+      inp.value = (inp.value || "").slice(0, -1);
+    }}
+
     async function initAfterUnlock() {{
       await loadSettings();
       await pollAllAlerts();
