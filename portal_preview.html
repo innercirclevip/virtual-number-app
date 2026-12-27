@@ -119,47 +119,54 @@
     <!-- SEGMENT 2: WORKER WORKSPACE & LIVE PROGRESS CHART                -->
     <!-- ================================================================ -->
     <section id="seg-worker" class="hidden flex-1 grid grid-cols-1 lg:grid-cols-3 gap-5">
-      <!-- Left: Progress Chart & Case Summary -->
+      <!-- Left: Adjudication & Asset Progress Tracker -->
       <aside class="space-y-4">
         <div class="glass border border-blue-400/25 rounded-[1.75rem] p-5 space-y-4 shadow-xl">
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/25">Segment 2</span>
-            <span id="activeCaseBadge" class="text-xs font-bold text-white tracking-wider">CASE-4821</span>
+          <div class="flex items-center justify-between gap-2">
+            <span id="seg2HeaderBadge" class="text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/25">Segment 2 &bull; Active</span>
+            <span id="activeCaseBadge" class="text-xs font-bold text-white tracking-wider">US-COMP-88291-B</span>
           </div>
 
-          <div class="p-4 rounded-2xl bg-slate-950/70 border border-amber-400/30">
-            <div class="text-[10px] uppercase tracking-wider text-amber-300 font-semibold">Pending &amp; Ready for Withdrawal</div>
-            <div id="workerAmountDisplay" class="text-2xl font-extrabold text-white mt-0.5">$0.00</div>
+          <!-- Client Valuation Card -->
+          <div class="p-4 rounded-2xl bg-slate-950/75 border border-blue-400/20 text-center space-y-1">
+            <div id="trackerClientName" class="text-base font-extrabold text-white tracking-wide uppercase">Client Profile</div>
+            <div id="trackerLevelText" class="text-[10px] uppercase tracking-widest text-slate-400 font-semibold">Profile: Restricted (Level 0)</div>
+            <div class="mt-2 py-2.5 px-3 rounded-xl bg-slate-900/90 border border-blue-400/25">
+              <div id="workerAmountDisplay" class="text-2xl font-extrabold text-white">$0.00</div>
+            </div>
           </div>
 
-          <!-- Progress Bar & Chart -->
-          <div class="space-y-2">
+          <!-- Status Notice Card (Left Accent Bar) -->
+          <div class="p-3.5 rounded-2xl bg-slate-950/75 border border-white/10 border-l-4 border-l-sky-400 space-y-1">
+            <div id="seg2StatusTitle" class="text-[11px] font-bold uppercase tracking-wider text-sky-300">Status Update</div>
+            <p id="seg2StatusDetail" class="text-xs text-slate-300 leading-relaxed">Case review is active. Your representative is coordinating directly with the Financial Department.</p>
+            <p id="seg2ActionNote" class="text-[11px] text-amber-300 font-semibold pt-1">Action: Follow representative instructions below.</p>
+          </div>
+
+          <!-- Compact 3-Column Tracker -->
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="p-2.5 rounded-xl bg-slate-950/70 border border-white/10">
+              <div class="text-[9px] text-slate-400 uppercase font-semibold">Unit</div>
+              <div id="trackerUnit" class="text-[11px] font-bold text-white mt-0.5 truncate">Adjudication</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-slate-950/70 border border-white/10">
+              <div class="text-[9px] text-slate-400 uppercase font-semibold">Primary</div>
+              <div id="trackerPrimary" class="text-[11px] font-bold text-rose-400 mt-0.5 truncate">In Review</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-slate-950/70 border border-white/10">
+              <div class="text-[9px] text-slate-400 uppercase font-semibold">Secondary</div>
+              <div id="trackerSecondary" class="text-[11px] font-bold text-sky-300 mt-0.5 truncate">Initiated</div>
+            </div>
+          </div>
+
+          <!-- Progress Bar -->
+          <div class="space-y-1.5">
             <div class="flex items-center justify-between text-xs">
               <span class="text-slate-300 font-medium">Case Progress</span>
               <span id="progressPercent" class="text-sky-300 font-bold">65%</span>
             </div>
-            <div class="w-full h-3 rounded-full bg-slate-950 border border-white/10 overflow-hidden">
+            <div class="w-full h-2.5 rounded-full bg-slate-950 border border-white/10 overflow-hidden">
               <div id="progressBar" class="h-full rounded-full bg-gradient-to-r from-sky-500 via-blue-500 to-indigo-500 transition-all duration-500" style="width: 65%"></div>
-            </div>
-          </div>
-
-          <!-- Stage Steps -->
-          <div class="space-y-2.5 pt-1 text-xs">
-            <div class="flex items-center gap-2.5">
-              <span class="w-5 h-5 rounded-full bg-sky-500 text-white flex items-center justify-center text-[10px] font-bold">✓</span>
-              <span class="text-slate-100 font-medium">Access &amp; Case ID Verified</span>
-            </div>
-            <div class="flex items-center gap-2.5">
-              <span class="w-5 h-5 rounded-full bg-sky-500 text-white flex items-center justify-center text-[10px] font-bold">✓</span>
-              <span class="text-slate-100 font-medium">Assigned to Representative Walker</span>
-            </div>
-            <div class="flex items-center gap-2.5">
-              <span id="stepFinanceDot" class="w-5 h-5 rounded-full bg-amber-500/30 border border-amber-400 text-amber-200 flex items-center justify-center text-[10px] font-bold">3</span>
-              <span class="text-slate-200">Financial Department Review</span>
-            </div>
-            <div class="flex items-center gap-2.5">
-              <span id="stepFinalDot" class="w-5 h-5 rounded-full bg-slate-800 border border-white/15 text-slate-400 flex items-center justify-center text-[10px] font-bold">4</span>
-              <span class="text-slate-400">Account Restored &amp; Released</span>
             </div>
           </div>
 
@@ -169,49 +176,42 @@
         </div>
       </aside>
 
-      <!-- Right: Live Client-Worker Chat -->
-      <div class="lg:col-span-2 glass border border-blue-400/25 rounded-[2rem] shadow-2xl flex flex-col overflow-hidden min-h-[540px]">
-        <div class="px-5 py-4 border-b border-blue-400/20 bg-slate-900/60 flex items-center justify-between gap-3">
-          <div>
-            <div class="text-sm font-bold text-white">Representative Walker</div>
-            <div class="text-[11px] text-sky-300 flex items-center gap-1.5">
-              <span class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse"></span>
-              Online &bull; Connected directly to your case
+      <!-- Right: Live Appeal-Style Client-Worker Chat -->
+      <div class="lg:col-span-2 bg-[#0b0e14] border border-blue-400/25 rounded-[2rem] shadow-2xl flex flex-col overflow-hidden min-h-[540px]">
+        <!-- Chat Top Header -->
+        <div class="px-5 py-3.5 border-b border-white/10 bg-[#12161f] flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-full bg-slate-700 border border-white/15 flex items-center justify-center text-white font-bold text-xs shrink-0">W</div>
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-white flex items-center gap-1.5 truncate">
+                Representative Walker
+                <span class="text-sky-400 text-xs">◆</span>
+              </div>
+              <div class="text-[11px] text-emerald-400 flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                Online &bull; Adjudication Channel
+              </div>
             </div>
           </div>
-          <span class="text-[11px] px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/25 text-sky-300 font-semibold">Live Support</span>
+          <span class="text-[11px] px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-300 font-semibold shrink-0">Verified</span>
         </div>
 
-        <div id="workerChatList" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 bg-slate-950/30"></div>
+        <!-- Amber Appeal Progress Banner -->
+        <button type="button" onclick="switchSegment('finance')" class="w-full px-4 py-2 bg-amber-600/25 border-b border-amber-500/30 flex items-center justify-between text-xs text-amber-200 hover:bg-amber-600/35 transition">
+          <span id="chatBannerText" class="font-semibold truncate">Appeal in progress. Check case status</span>
+          <span class="font-bold text-amber-300 whitespace-nowrap ml-2">View progress &rsaquo;</span>
+        </button>
+
+        <div id="workerChatList" class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 bg-[#090c12]"></div>
 
         <!-- Attachment Preview Box -->
-        <div id="workerAttachmentBox" class="hidden px-4 py-2.5 border-t border-blue-400/20 bg-slate-900/80 flex items-center justify-between gap-3">
+        <div id="workerAttachmentBox" class="hidden px-4 py-2.5 border-t border-white/10 bg-[#12161f] flex items-center justify-between gap-3">
           <div id="workerAttachmentPreview" class="flex items-center gap-3 min-w-0"></div>
           <button type="button" onclick="clearAttachment()" class="px-3 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-semibold">Remove</button>
         </div>
 
         <!-- Client Composer with Photo, Camera & Mic -->
-        <form onsubmit="sendClientMessage(event)" class="p-3 sm:p-4 border-t border-blue-400/20 bg-slate-900/60 flex items-center gap-2">
-          <input id="clientPhotoInput" type="file" accept="image/*" class="hidden" onchange="handleFilePick(event)" />
-          <input id="clientCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleFilePick(event)" />
-
-          <button type="button" onclick="document.getElementById('clientPhotoInput').click()" title="Upload Photo" class="w-10 h-10 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/25 text-sky-300 flex items-center justify-center shrink-0 transition">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5z" />
-            </svg>
-          </button>
-          <button type="button" onclick="document.getElementById('clientCameraInput').click()" title="Take Photo" class="w-10 h-10 rounded-2xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-400/25 text-blue-300 flex items-center justify-center shrink-0 transition">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
-              <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
-            </svg>
-          </button>
-          <button id="clientMicBtn" type="button" onclick="toggleRecording()" title="Record Voice Note" class="w-10 h-10 rounded-2xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/25 text-indigo-300 flex items-center justify-center shrink-0 transition">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
-            </svg>
-          </button>
-          <input id="workerMsgInput" type="text" placeholder="Type a message..." class="flex-1 min-w-0 rounded-2xl bg-slate-950/75 border border-blue-400/25 px-4 py-2.5 text-sm text-white placeholder-slate-400/60 focus:outline-none focus:border-sky-400" />
+        <form onsubmit="sendClientMessage(event)" class="p-3 sm:p-4 border-t border-white/10 bg-[#12161f] flex items-center gap-2">
           <button type="submit" class="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-semibold text-white shrink-0 transition">Send</button>
         </form>
       </div>
@@ -224,13 +224,31 @@
       <div class="glass border border-blue-400/25 rounded-[2rem] p-6 sm:p-8 shadow-2xl space-y-6">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <span class="inline-block text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25 mb-1.5">Segment 3 &bull; Financial Department</span>
-            <h2 class="text-xl font-bold text-white">Resolution &amp; Restoration Center</h2>
-            <p class="text-xs text-slate-300/80 mt-0.5">Middle-layer verification between Representative Walker and final account release.</p>
+            <span id="seg3HeaderBadge" class="inline-block text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25 mb-1.5">Segment 3 &bull; Financial Department</span>
+            <h2 class="text-xl font-bold text-white">Resolution &amp; Authorization Center</h2>
+            <p id="seg3StatusDetail" class="text-xs text-slate-300/80 mt-0.5">Middle-layer verification between Representative Walker and final account release.</p>
           </div>
           <div class="px-4 py-2.5 rounded-2xl bg-slate-950/70 border border-amber-400/30 text-right">
             <div class="text-[10px] uppercase tracking-wider text-amber-300 font-semibold">Current Resolution Amount</div>
             <div id="financeAmountDisplay" class="text-lg font-extrabold text-white">$0.00</div>
+          </div>
+        </div>
+
+        <!-- Digital Authorization (E-Sign Act) Card -->
+        <div class="p-5 rounded-2xl bg-slate-950/75 border border-sky-400/25 space-y-4">
+          <div class="text-xs font-bold uppercase tracking-widest text-sky-300">Digital Authorization (E-Sign Act)</div>
+          <div class="p-4 rounded-xl bg-slate-900/90 border border-white/10 border-l-4 border-l-sky-400 text-xs sm:text-sm text-slate-200 italic leading-relaxed">
+            "I, <span id="esignClientName">Client</span>, authorize the representative/system to initiate the withdrawal and allow my provided information to be verified and linked for deposit."
+          </div>
+          <label class="flex items-center gap-3 text-xs font-bold text-white cursor-pointer select-none">
+            <input id="esignAcceptCheckbox" type="checkbox" class="w-4 h-4 rounded accent-sky-500" />
+            <span>I ACCEPT &amp; AUTHORIZE</span>
+          </label>
+          <div class="flex flex-wrap items-center gap-3">
+            <button type="button" onclick="executeAuthorization()" class="px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-xs sm:text-sm font-bold text-white shadow-lg transition active:scale-[0.98]">
+              EXECUTE AUTHORIZATION
+            </button>
+            <span id="esignFeedback" class="text-xs text-emerald-400"></span>
           </div>
         </div>
 
@@ -290,6 +308,16 @@
               <button onclick="updateAmountFromOperator()" class="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-xs font-semibold text-amber-200">Update</button>
             </div>
           </div>
+          <div class="pt-2 border-t border-white/10 space-y-2">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-sky-300">Aura Segment Status Controls</div>
+            <input id="opClientNameInput" type="text" placeholder="Client Full Name" class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-3 py-2 text-xs text-white" />
+            <input id="opChatBannerInput" type="text" placeholder="Chat Banner (e.g. Appeal in progress...)" class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-3 py-2 text-xs text-white" />
+            <input id="opSeg2StatusInput" type="text" placeholder="Segment 2 Header / Status" class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-3 py-2 text-xs text-white" />
+            <input id="opSeg3StatusInput" type="text" placeholder="Segment 3 Header / Status" class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-3 py-2 text-xs text-white" />
+            <button type="button" onclick="applySegmentStatuses()" class="w-full py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-xs font-semibold text-sky-200 transition">
+              Apply Status to All Segments
+            </button>
+          </div>
         </div>
       </div>
 
@@ -348,6 +376,8 @@
     let activeCode = "HELP2027";
     let activeCaseId = "CASE-4821";
     let activeAmount = "$0.00";
+    let activeClientName = "Client Profile";
+    let activeChatBanner = "Appeal in progress. Check case status";
     let isUnlocked = false;
     let currentDraft = "";
     let pendingAttachment = null;
@@ -454,17 +484,96 @@
       const box = document.getElementById("workerChatList");
       if (!box) return;
       box.innerHTML = chatMessages.map((m) => {
-        const isClient = m.sender === "client";
-        const align = isClient ? "justify-end" : "justify-start";
-        const bubble = isClient
-          ? "bg-gradient-to-br from-sky-500 to-blue-600 text-white rounded-3xl rounded-br-md"
-          : "bg-slate-800/90 border border-blue-400/20 text-slate-100 rounded-3xl rounded-bl-md";
-        const media = m.image ? `<img src="${m.image}" class="max-w-xs rounded-2xl mb-2 border border-white/10" alt="Attachment" />` : "";
+        const timeStr = m.created_at ? new Date(m.created_at).toLocaleString([], { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+        if (m.sender === "system") {
+          return `<div class="space-y-1.5 py-1">
+            <div class="text-center text-[10px] text-slate-400">${timeStr}</div>
+            <div class="mx-auto max-w-[92%] px-4 py-2.5 rounded-xl bg-slate-800/80 border border-white/10 text-xs text-slate-200 text-center leading-relaxed">${escapeHtml(m.body || "")}</div>
+          </div>`;
+        }
+        const isOutgoing = m.sender === "client";
+        const media = m.image ? `<img src="${m.image}" class="max-w-xs rounded-xl mb-2 border border-white/10" alt="Attachment" />` : "";
         const audio = m.audio ? `<audio controls src="${m.audio}" class="max-w-full mb-2"></audio>` : "";
-        const time = m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-        return `<div class="flex ${align}"><div class="max-w-[82%] px-4 py-2.5 ${bubble} text-sm leading-relaxed">${media}${audio}${m.body ? `<div>${escapeHtml(m.body)}</div>` : ""}<div class="text-[10px] opacity-70 mt-1 text-right">${time}</div></div></div>`;
+        if (isOutgoing) {
+          return `<div class="flex justify-end items-end gap-1.5">
+            <span class="text-emerald-400 text-xs mb-1">✓</span>
+            <div class="max-w-[80%] px-4 py-2.5 rounded-2xl rounded-br-sm bg-amber-600/90 text-white text-sm leading-relaxed shadow">
+              ${media}${audio}${m.body ? `<div>${escapeHtml(m.body)}</div>` : ""}
+              <div class="text-[10px] text-amber-100/80 mt-1 text-right">${timeStr}</div>
+            </div>
+          </div>`;
+        }
+        return `<div class="flex justify-start items-start gap-2">
+          <div class="w-7 h-7 rounded-full bg-slate-700 border border-white/15 flex items-center justify-center text-[10px] font-bold text-slate-200 shrink-0 mt-0.5">W</div>
+          <div class="max-w-[80%] space-y-1">
+            <div class="text-[10px] font-semibold text-slate-400">Representative Walker <span class="text-sky-400">◆</span></div>
+            <div class="px-4 py-2.5 rounded-2xl rounded-tl-sm bg-slate-200 text-slate-900 text-sm leading-relaxed shadow">
+              ${media}${audio}${m.body ? `<div>${escapeHtml(m.body)}</div>` : ""}
+              <div class="text-[10px] text-slate-500 mt-1 text-right">${timeStr}</div>
+            </div>
+          </div>
+        </div>`;
       }).join("");
       box.scrollTop = box.scrollHeight;
+    }
+
+    function applySegmentStatuses() {
+      const name = document.getElementById("opClientNameInput").value.trim();
+      const banner = document.getElementById("opChatBannerInput").value.trim();
+      const seg2 = document.getElementById("opSeg2StatusInput").value.trim();
+      const seg3 = document.getElementById("opSeg3StatusInput").value.trim();
+      if (name) {
+        activeClientName = name;
+        const tn = document.getElementById("trackerClientName");
+        const en = document.getElementById("esignClientName");
+        if (tn) tn.textContent = name;
+        if (en) en.textContent = name;
+      }
+      if (banner) {
+        activeChatBanner = banner;
+        const cb = document.getElementById("chatBannerText");
+        if (cb) cb.textContent = banner;
+      }
+      if (seg2) {
+        const s2b = document.getElementById("seg2HeaderBadge");
+        const s2t = document.getElementById("seg2StatusDetail");
+        if (s2b) s2b.textContent = seg2;
+        if (s2t) s2t.textContent = seg2;
+      }
+      if (seg3) {
+        const s3b = document.getElementById("seg3HeaderBadge");
+        const s3t = document.getElementById("seg3StatusDetail");
+        if (s3b) s3b.textContent = seg3;
+        if (s3t) s3t.textContent = seg3;
+      }
+      chatMessages.push({
+        sender: "system",
+        body: `Status updated: ${seg2 || seg3 || activeChatBanner} (${activeCaseId})`,
+        created_at: new Date().toISOString(),
+      });
+      renderWorkerChat();
+    }
+
+    function executeAuthorization() {
+      const chk = document.getElementById("esignAcceptCheckbox");
+      const fb = document.getElementById("esignFeedback");
+      if (!chk || !chk.checked) {
+        if (fb) {
+          fb.textContent = "Please check 'I ACCEPT & AUTHORIZE' first.";
+          fb.className = "text-xs text-rose-400";
+        }
+        return;
+      }
+      if (fb) {
+        fb.textContent = "Authorization recorded. Proceeding with verification.";
+        fb.className = "text-xs text-emerald-400";
+      }
+      chatMessages.push({
+        sender: "system",
+        body: `${activeClientName} accepted Digital Authorization (E-Sign Act) for ${activeCaseId}.`,
+        created_at: new Date().toISOString(),
+      });
+      renderWorkerChat();
     }
 
     function handleFilePick(e) {
@@ -581,10 +690,11 @@
       textEl.textContent = "Aura is drafting...";
 
       try {
+        const contextPrefix = `[PORTAL CONTEXT: Client=${activeClientName}, CaseID=${activeCaseId}, Amount=${activeAmount}, Banner="${activeChatBanner}"]\nOperator Command: `;
         const res = await fetch("/aura/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: cmd, model }),
+          body: JSON.stringify({ message: contextPrefix + cmd, model }),
         });
         const data = await res.json();
         if (res.ok && data.reply) {
