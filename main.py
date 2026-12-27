@@ -1340,26 +1340,26 @@ async def serve_app():
         const s = String(callSeconds % 60).padStart(2, "0");
         document.getElementById("callTimerText").textContent = `${m}:${s}`;
       }, 1000);
-    }
-
-    function startRingingUI(num, callSid, liveMode) {
+    function startRingingUI(num, callSid, liveMode, skipRing = false) {
       activeCallSid = callSid || "";
       callSeconds = 0;
       isMuted = false;
       document.getElementById("callScreenNumber").textContent = num;
-      document.getElementById("callStatusText").textContent = "Calling...";
+      document.getElementById("callStatusText").textContent = skipRing ? "Connected" : "Calling...";
       document.getElementById("callTimerText").textContent = "00:00";
       document.getElementById("callVoiceBadge").textContent = `Voice Effect: ${activeVoicePreset} (${activePitchSemitones > 0 ? "+" : ""}${activePitchSemitones} st)`;
       document.getElementById("callAudioHint").textContent = liveMode
-        ? "Waiting for Telnyx call.answered webhook..."
+        ? (skipRing ? "Call answered! Connecting audio..." : "Waiting for Telnyx call.answered webhook...")
         : "Set TELNYX_CREDENTIAL_CONNECTION_ID in Render for direct laptop audio.";
       document.getElementById("callPulseRing").classList.remove("hidden");
       document.getElementById("callScreenOverlay").classList.remove("hidden");
       document.getElementById("muteLabel").textContent = "Mute";
 
-      playRingTonePulse();
       stopRingTone();
-      ringInterval = setInterval(playRingTonePulse, 3000);
+      if (!skipRing) {
+        playRingTonePulse();
+        ringInterval = setInterval(playRingTonePulse, 3000);
+      }
 
       if (callStatusPollInterval) clearInterval(callStatusPollInterval);
       if (activeCallSid) {
@@ -1396,7 +1396,7 @@ async def serve_app():
       const num = document.getElementById("incomingCallerNumber").textContent;
       if (webrtcCall && typeof webrtcCall.answer === "function") {
         webrtcCall.answer();
-        startRingingUI(num, incomingCallSid, true);
+        startRingingUI(num, incomingCallSid, true, true);
         document.getElementById("callAudioHint").textContent = "Two-way laptop audio connected (WebRTC).";
         startConnectedTimer();
         return;
@@ -1409,7 +1409,7 @@ async def serve_app():
           });
         } catch (e) {}
       }
-      startRingingUI(num, incomingCallSid, true);
+      startRingingUI(num, incomingCallSid, true, true);
       startConnectedTimer();
     }
 
