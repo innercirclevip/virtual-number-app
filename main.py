@@ -6,7 +6,7 @@ from typing import Optional, List, Dict, Any
 import httpx
 from fastapi import FastAPI, HTTPException, Depends, Request, Header
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
@@ -49,18 +49,33 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Mount Aura AI sub-app if aura_server.py is present
+try:
+    from aura_server import app as aura_app
+    app.mount("/aura", aura_app)
+except Exception as e:
+    print(f"Warning: Could not mount /aura: {e}")
+
 
 def verify_auth(authorization: Optional[str] = Header(default=None)) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Unauthorized")
     token = authorization.replace("Bearer ", "", 1).strip()
-    if not token or token not in ACTIVE_TOKENS:
-        raise HTTPException(status_code=401, detail="Session expired. Please unlock with your PIN.")
+    if token not in ACTIVE_TOKENS:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
     return token
 
 
 class LoginRequest(BaseModel):
     pin: str
+
+
+@app.get("/portal", response_class=HTMLResponse)
+async def serve_portal():
+    portal_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "portal_preview.html")
+    if os.path.exists(portal_path):
+        return FileResponse(portal_path)
+    raise HTTPException(status_code=404, detail="portal_preview.html not found on server")
 
 
 class SettingsRequest(BaseModel):
