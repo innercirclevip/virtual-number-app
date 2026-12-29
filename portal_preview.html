@@ -212,6 +212,19 @@
 
         <!-- Client Composer with Photo, Camera & Mic -->
         <form onsubmit="sendClientMessage(event)" class="p-3 sm:p-4 border-t border-white/10 bg-[#12161f] flex items-center gap-2">
+          <input id="workerFileInput" type="file" accept="image/*" class="hidden" onchange="handleFilePick(event)" />
+          <button type="button" onclick="document.getElementById('workerFileInput').click()" title="Attach photo" class="w-10 h-10 rounded-full bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-200 flex items-center justify-center shrink-0 transition">
+            +
+          </button>
+          <button id="clientMicBtn" type="button" onclick="toggleRecording()" title="Record voice note" class="w-10 h-10 rounded-full bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-200 flex items-center justify-center shrink-0 transition">
+            🎤
+          </button>
+          <input
+            id="workerMsgInput"
+            type="text"
+            placeholder="Enter your message..."
+            class="flex-1 min-w-0 rounded-full bg-slate-900/90 border border-white/10 px-4 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-sky-400 transition"
+          />
           <button type="submit" class="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-semibold text-white shrink-0 transition">Send</button>
         </form>
       </div>
