@@ -303,14 +303,14 @@
           <div class="p-3.5 rounded-2xl bg-slate-950/75 border border-blue-400/20 flex items-center justify-between gap-2">
             <div>
               <div class="text-[10px] text-slate-400 uppercase font-semibold">Access Code</div>
-              <div id="opAccessCode" class="text-sm font-bold text-sky-300 tracking-widest">HELP2027</div>
+              <div id="opAccessCode" class="text-sm font-bold text-sky-300 tracking-widest">US-COMP-88291-B</div>
             </div>
             <button onclick="copyAccessCode()" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-[11px] font-semibold text-sky-200 transition">Copy</button>
           </div>
           <div class="p-3.5 rounded-2xl bg-slate-950/75 border border-blue-400/20 flex items-center justify-between gap-2">
             <div>
               <div class="text-[10px] text-slate-400 uppercase font-semibold">Case ID</div>
-              <div id="opCaseId" class="text-sm font-bold text-white tracking-widest">CASE-4821</div>
+              <div id="opCaseId" class="text-sm font-bold text-white tracking-widest">US-COMP-88291-B</div>
             </div>
             <button onclick="generateCaseId()" class="px-3 py-1.5 rounded-xl bg-blue-500/20 hover:bg-blue-500/30 text-[11px] font-semibold text-blue-200 transition">New ID</button>
           </div>
@@ -386,8 +386,8 @@
 
   <script>
     const isAgentMode = new URLSearchParams(window.location.search).get("mode") === "agent";
-    let activeCode = "HELP2027";
-    let activeCaseId = "CASE-4821";
+    let activeCode = "US-COMP-88291-B";
+    let activeCaseId = "US-COMP-88291-B";
     let activeAmount = "$0.00";
     let activeClientName = "Socorro Guizar";
     let activeChatBanner = "Appeal in progress. Check case status";
@@ -468,7 +468,7 @@
       await syncPortalState();
       const val = document.getElementById("accessCodeInput").value.trim().toUpperCase();
       const err = document.getElementById("accessError");
-      if (val === activeCode || val === "HELP2027") {
+      if (val === activeCode || val === "US-COMP-88291-B") {
         err.classList.add("hidden");
         document.getElementById("accessCodeForm").classList.add("hidden");
         document.getElementById("caseIdStep").classList.remove("hidden");
