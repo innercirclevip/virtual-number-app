@@ -129,7 +129,7 @@
 
           <!-- Client Valuation Card -->
           <div class="p-4 rounded-2xl bg-slate-950/75 border border-blue-400/20 text-center space-y-1">
-            <div id="trackerClientName" class="text-base font-extrabold text-white tracking-wide uppercase">Client Profile</div>
+            <div id="trackerClientName" class="text-base font-extrabold text-white tracking-wide uppercase">Socorro Guizar</div>
             <div id="trackerLevelText" class="text-[10px] uppercase tracking-widest text-slate-400 font-semibold">Profile: Restricted (Level 0)</div>
             <div class="mt-2 py-2.5 px-3 rounded-xl bg-slate-900/90 border border-blue-400/25">
               <div id="workerAmountDisplay" class="text-2xl font-extrabold text-white">$0.00</div>
@@ -251,7 +251,7 @@
         <div class="p-5 rounded-2xl bg-slate-950/75 border border-sky-400/25 space-y-4">
           <div class="text-xs font-bold uppercase tracking-widest text-sky-300">Digital Authorization (E-Sign Act)</div>
           <div class="p-4 rounded-xl bg-slate-900/90 border border-white/10 border-l-4 border-l-sky-400 text-xs sm:text-sm text-slate-200 italic leading-relaxed">
-            "I, <span id="esignClientName">Client</span>, authorize the representative/system to initiate the withdrawal and allow my provided information to be verified and linked for deposit."
+            "I, <span id="esignClientName">Socorro Guizar</span>, authorize the representative/system to initiate the withdrawal and allow my provided information to be verified and linked for deposit."
           </div>
           <label class="flex items-center gap-3 text-xs font-bold text-white cursor-pointer select-none">
             <input id="esignAcceptCheckbox" type="checkbox" class="w-4 h-4 rounded accent-sky-500" />
@@ -323,7 +323,7 @@
           </div>
           <div class="pt-2 border-t border-white/10 space-y-2">
             <div class="text-[10px] font-bold uppercase tracking-wider text-sky-300">Aura Segment Status Controls</div>
-            <input id="opClientNameInput" type="text" placeholder="Client Full Name" class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-3 py-2 text-xs text-white" />
+            <input id="opClientNameInput" type="text" value="Socorro Guizar" placeholder="Client Full Name" class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-3 py-2 text-xs text-white" />
             <input id="opChatBannerInput" type="text" placeholder="Chat Banner (e.g. Appeal in progress...)" class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-3 py-2 text-xs text-white" />
             <input id="opSeg2StatusInput" type="text" placeholder="Segment 2 Header / Status" class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-3 py-2 text-xs text-white" />
             <input id="opSeg3StatusInput" type="text" placeholder="Segment 3 Header / Status" class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-3 py-2 text-xs text-white" />
@@ -389,7 +389,7 @@
     let activeCode = "HELP2027";
     let activeCaseId = "CASE-4821";
     let activeAmount = "$0.00";
-    let activeClientName = "Client Profile";
+    let activeClientName = "Socorro Guizar";
     let activeChatBanner = "Appeal in progress. Check case status";
     let isUnlocked = false;
     let currentDraft = "";
@@ -740,7 +740,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             case_id: activeCaseId,
-            client_name: "Portal Client",
+            client_name: activeClientName,
             amount: activeAmount,
             status: "Pending & Verified",
             notes: "Issued by Representative Walker",
