@@ -27,6 +27,7 @@ SETTINGS_STATE: Dict[str, Any] = {
 }
 MESSAGES_LOG: List[Dict[str, Any]] = []
 CALLS_LOG: List[Dict[str, Any]] = []
+CONTACTS_LIST: List[Dict[str, Any]] = []
 PORTAL_STATE: Dict[str, Any] = {
     "access_code": "US-COMP-88291-B",
     "pending_amount": "$0.00",
@@ -113,30 +114,48 @@ class PortalCodeRequest(BaseModel):
     access_code: str
 
 
-@app.get("/health")
-async def health():
-    return {
-        "status": "ok",
-        "number": TELNYX_FROM_NUMBER,
-        "telnyx_configured": bool(TELNYX_API_KEY and TELNYX_CONNECTION_ID),
-        "webrtc_configured": bool(TELNYX_API_KEY and TELNYX_CREDENTIAL_CONNECTION_ID),
-        "time": datetime.now(timezone.utc).isoformat(),
-    }
+class ContactRequest(BaseModel):
+    name: str
+    phone: str
+
+
+@app.get("/api/contacts")
+async def list_contacts(_: str = Depends(verify_auth)):
+    return {"contacts": CONTACTS_LIST}
+
+
+@app.post("/api/contacts")
+async def add_contact(req: ContactRequest, _: str = Depends(verify_auth)):
+    name = req.name.strip()
+    phone = req.phone.strip()
+    if not name or not phone:
+        raise HTTPException(status_code=400, detail="Contact name and phone are required.")
+    entry = {"id": secrets.token_hex(4), "name": name, "phone": phone}
+    CONTACTS_LIST.append(entry)
+    return {"status": "saved", "contact": entry}
+
+
+@app.delete("/api/contacts/{contact_id}")
+async def delete_contact(contact_id: str, _: str = Depends(verify_auth)):
+    global CONTACTS_LIST
+    CONTACTS_LIST = [c for c in CONTACTS_LIST if c.get("id") != contact_id]
+    return {"status": "deleted"}
 
 
 @app.post("/api/auth/login")
 async def login(req: LoginRequest):
-    current_pin = SETTINGS_STATE.get("pin") or APP_PIN
-    if req.pin.strip() != current_pin:
+    if req.pin.strip() != SETTINGS_STATE["pin"]:
         raise HTTPException(status_code=401, detail="Invalid PIN")
-    token = secrets.token_urlsafe(32)
+    token = secrets.token_hex(24)
     ACTIVE_TOKENS.add(token)
     return {"token": token}
 
 
 @app.get("/api/telnyx/webrtc-token")
 async def get_webrtc_token(_: str = Depends(verify_auth)):
-    if not TELNYX_API_KEY or not TELNYX_CREDENTIAL_CONNECTION_ID:
+    if not TELNYX_API_KEY:
+        raise HTTPException(status_code=400, detail="TELNYX_API_KEY is not set in Render.")
+    if not TELNYX_CREDENTIAL_CONNECTION_ID:
         raise HTTPException(
             status_code=400,
             detail="TELNYX_CREDENTIAL_CONNECTION_ID is not set in Render.",
@@ -611,6 +630,7 @@ async def serve_app():
         </div>
       </div>
     </section>
+
   </main>
 
   <div id="callModal" class="hidden fixed inset-0 z-40 ambient-bg flex flex-col items-center justify-center p-6 text-center space-y-5">
@@ -929,8 +949,60 @@ async def serve_app():
 
     async function initAfterUnlock() {{
       await loadSettings();
+      await loadContacts();
       await pollAllAlerts();
       await initWebRTC();
+    }}
+
+    function updateSmsCounter() {{
+      const subj = (document.getElementById("smsSubject")?.value || "").trim();
+      const body = (document.getElementById("smsBody")?.value || "");
+      const total = (subj ? subj.length + 3 : 0) + body.length;
+      const isUnicode = /[^\x00-\x7F]/.test(subj + body);
+      const partSize = isUnicode ? 67 : 153;
+      const parts = total === 0 ? 0 : Math.ceil(total / partSize);
+      const el = document.getElementById("smsCharCount");
+      if (!el) return;
+      el.textContent = `${{total}} chars • ${{parts}}/10 parts${{isUnicode ? ' (Unicode)' : ''}}`;
+      el.className = parts > 10 ? "text-xs font-bold text-rose-400" : "text-xs text-slate-400";
+    }}
+
+    async function loadContacts() {{
+      const box = document.getElementById("contactsList");
+      if (!box) return;
+      const res = await apiFetch("/api/contacts");
+      if (!res.ok) return;
+      const data = await res.json();
+      const list = data.contacts || [];
+      box.innerHTML = list.length
+        ? list.map((c) => `<div class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900 border border-blue-400/25"><button type="button" onclick="selectContact('${{c.phone}}')" class="text-sky-200 hover:text-white font-semibold">${{c.name}} (${{c.phone}})</button><button type="button" onclick="removeContact('${{c.id}}')" class="text-rose-400 hover:text-rose-300 ml-1">×</button></div>`).join("")
+        : "No contacts saved yet.";
+    }}
+
+    function selectContact(phone) {{
+      const inp = document.getElementById("smsTo");
+      if (inp) inp.value = phone;
+    }}
+
+    async function saveContact() {{
+      const name = document.getElementById("contactName").value.trim();
+      const phone = document.getElementById("contactPhone").value.trim();
+      if (!name || !phone) return;
+      const res = await apiFetch("/api/contacts", {{
+        method: "POST",
+        headers: {{ "Content-Type": "application/json" }},
+        body: JSON.stringify({{ name, phone }}),
+      }});
+      if (res.ok) {{
+        document.getElementById("contactName").value = "";
+        document.getElementById("contactPhone").value = "";
+        await loadContacts();
+      }}
+    }}
+
+    async function removeContact(id) {{
+      await apiFetch("/api/contacts/" + id, {{ method: "DELETE" }});
+      await loadContacts();
     }}
 
     async function initWebRTC() {{
@@ -1169,6 +1241,7 @@ async def serve_app():
         fb.className = "text-xs text-emerald-400";
         document.getElementById("smsSubject").value = "";
         document.getElementById("smsBody").value = "";
+        updateSmsCounter();
         await pollAllAlerts();
       }} else {{
         const err = await res.json().catch(() => ({{}}));
