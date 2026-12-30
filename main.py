@@ -28,7 +28,7 @@ SETTINGS_STATE: Dict[str, Any] = {
 MESSAGES_LOG: List[Dict[str, Any]] = []
 CALLS_LOG: List[Dict[str, Any]] = []
 PORTAL_STATE: Dict[str, Any] = {
-    "access_code": "HELP2027",
+    "access_code": "US-COMP-88291-B",
     "pending_amount": "$0.00",
     "messages": [
         {
@@ -87,6 +87,7 @@ class SettingsRequest(BaseModel):
 
 class SendSmsRequest(BaseModel):
     to: str
+    subject: str = ""
     body: str
 
 
@@ -218,15 +219,20 @@ async def send_sms(req: SendSmsRequest, _: str = Depends(verify_auth)):
     if not TELNYX_API_KEY:
         raise HTTPException(status_code=400, detail="TELNYX_API_KEY is not configured.")
     to_num = req.to.strip()
+    subject = req.subject.strip()
     body = req.body.strip()
     if not to_num or not body:
         raise HTTPException(status_code=400, detail="Destination number and message body are required.")
+
+    full_text = f"[{subject}] {body}" if subject else body
 
     headers = {
         "Authorization": f"Bearer {TELNYX_API_KEY}",
         "Content-Type": "application/json",
     }
-    payload = {"from": TELNYX_FROM_NUMBER, "to": to_num, "text": body}
+    payload = {"from": TELNYX_FROM_NUMBER, "to": to_num, "text": full_text}
+    if subject:
+        payload["subject"] = subject
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post("https://api.telnyx.com/v2/messages", headers=headers, json=payload)
@@ -242,6 +248,7 @@ async def send_sms(req: SendSmsRequest, _: str = Depends(verify_auth)):
         "direction": "outbound",
         "from": TELNYX_FROM_NUMBER,
         "to": to_num,
+        "subject": subject,
         "body": body,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -563,6 +570,7 @@ async def serve_app():
       <div class="glass border border-blue-400/20 rounded-3xl p-5 space-y-3">
         <h3 class="text-sm font-bold text-white">Send SMS</h3>
         <input id="smsTo" type="text" placeholder="+12025550199" class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
+        <input id="smsSubject" type="text" placeholder="Subject (optional)" class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
         <textarea id="smsBody" rows="3" placeholder="Type your message..." class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400"></textarea>
         <div class="flex items-center justify-between gap-2">
           <span id="smsFeedback" class="text-xs text-sky-300"></span>
@@ -1146,6 +1154,7 @@ async def serve_app():
 
     async function sendSms() {{
       const to = document.getElementById("smsTo").value.trim();
+      const subject = document.getElementById("smsSubject").value.trim();
       const body = document.getElementById("smsBody").value.trim();
       const fb = document.getElementById("smsFeedback");
       if (!to || !body) {{ fb.textContent = "Enter number & message."; fb.className = "text-xs text-rose-400"; return; }}
@@ -1153,11 +1162,12 @@ async def serve_app():
       const res = await apiFetch("/api/messages/send", {{
         method: "POST",
         headers: {{ "Content-Type": "application/json" }},
-        body: JSON.stringify({{ to, body }}),
+        body: JSON.stringify({{ to, subject, body }}),
       }});
       if (res.ok) {{
         fb.textContent = "Message sent!";
         fb.className = "text-xs text-emerald-400";
+        document.getElementById("smsSubject").value = "";
         document.getElementById("smsBody").value = "";
         await pollAllAlerts();
       }} else {{
@@ -1180,7 +1190,7 @@ async def serve_app():
           const mData = await mRes.json();
           const msgs = (mData.messages || []).slice().reverse();
           document.getElementById("messagesList").innerHTML = msgs.length
-            ? msgs.map((m) => `<div class="p-3 rounded-xl bg-slate-950/60 border border-white/10"><div class="flex justify-between text-[10px] text-slate-400 mb-1"><span>${{m.direction === 'inbound' ? 'FROM ' + m.from : 'TO ' + m.to}}</span><span>${{m.direction.toUpperCase()}}</span></div><div class="text-slate-100">${{m.body}}</div></div>`).join("")
+            ? msgs.map((m) => `<div class="p-3 rounded-xl bg-slate-950/60 border border-white/10"><div class="flex justify-between text-[10px] text-slate-400 mb-1"><span>${{m.direction === 'inbound' ? 'FROM ' + m.from : 'TO ' + m.to}}</span><span>${{m.direction.toUpperCase()}}</span></div>${{m.subject ? `<div class="text-[11px] font-semibold text-sky-300 mb-0.5">Subject: ${{m.subject}}</div>` : ''}}<div class="text-slate-100">${{m.body}}</div></div>`).join("")
             : "No messages yet.";
         }}
         if (cRes.ok) {{
