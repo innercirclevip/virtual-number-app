@@ -874,129 +874,36 @@ async def serve_app():
 
     async function unlockApp(e) {{
       if (e) e.preventDefault();
-      const pin = document.getElementById("pinInput").value.trim();
+      const inp = document.getElementById("pinInput");
+      const pin = (inp ? inp.value : "").trim();
       const err = document.getElementById("pinError");
+      if (!pin) {{
+        err.textContent = "Please enter your PIN.";
+        err.classList.remove("hidden");
+        return;
+      }}
       try {{
         const res = await fetch("/api/auth/login", {{
           method: "POST",
           headers: {{ "Content-Type": "application/json" }},
           body: JSON.stringify({{ pin }}),
         }});
-        if (!res.ok) {{ err.classList.remove("hidden"); return; }}
+        if (!res.ok) {{
+          const data = await res.json().catch(() => ({{}}));
+          err.textContent = data.detail || "Incorrect PIN. Try again.";
+          err.classList.remove("hidden");
+          return;
+        }}
         const data = await res.json();
         authToken = data.token;
         localStorage.setItem("vn_auth_token", authToken);
         err.classList.add("hidden");
-        document.getElementById("pinInput").value = "";
+        if (inp) inp.value = "";
         document.getElementById("lockScreen").classList.add("hidden");
         await initAfterUnlock();
-      }} catch (ex) {{ err.classList.remove("hidden"); }}
-    }}
-
-    function lockApp() {{
-      authToken = "";
-      localStorage.removeItem("vn_auth_token");
-      document.getElementById("lockScreen").classList.remove("hidden");
-    }}
-
-    function pinTap(digit) {{
-      const inp = document.getElementById("pinInput");
-      if (!inp) return;
-      inp.value = (inp.value + String(digit)).slice(0, 8);
-      document.getElementById("pinError").classList.add("hidden");
-    }}
-
-    function pinClear() {{
-      const inp = document.getElementById("pinInput");
-      if (!inp) return;
-      inp.value = "";
-      document.getElementById("pinError").classList.add("hidden");
-    }}
-
-    function pinBackspace() {{
-      const inp = document.getElementById("pinInput");
-      if (!inp) return;
-      inp.value = inp.value.slice(0, -1);
-      document.getElementById("pinError").classList.add("hidden");
-    }}
-
-    function switchTab(tab) {{
-      ["dialer", "messages", "settings"].forEach((id) => {{
-        const view = document.getElementById("view-" + id);
-        const btn = document.getElementById("tab-" + id);
-        if (view) view.classList.toggle("hidden", id !== tab);
-        if (btn) {{
-          btn.className = id === tab
-            ? "px-3 py-1.5 rounded-xl bg-sky-500 text-white text-xs font-semibold"
-            : "px-3 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium";
-        }}
-      }});
-      if (tab === "messages" || tab === "dialer") pollAllAlerts();
-      if (tab === "settings") loadSettings();
-    }}
-
-    function dialTap(ch) {{
-      const inp = document.getElementById("dialInput");
-      if (!inp) return;
-      inp.value = (inp.value || "") + String(ch);
-    }}
-
-    function dialBackspace() {{
-      const inp = document.getElementById("dialInput");
-      if (!inp) return;
-      inp.value = (inp.value || "").slice(0, -1);
-    }}
-
-    async function initAfterUnlock() {{
-      await loadSettings();
-      await loadContacts();
-      await pollAllAlerts();
-      await initWebRTC();
-    }}
-
-    function updateSmsCounter() {{
-      const subj = (document.getElementById("smsSubject")?.value || "").trim();
-      const body = (document.getElementById("smsBody")?.value || "");
-      const total = (subj ? subj.length + 3 : 0) + body.length;
-      const isUnicode = /[^\x00-\x7F]/.test(subj + body);
-      const partSize = isUnicode ? 67 : 153;
-      const parts = total === 0 ? 0 : Math.ceil(total / partSize);
-      const el = document.getElementById("smsCharCount");
-      if (!el) return;
-      el.textContent = `${{total}} chars • ${{parts}}/10 parts${{isUnicode ? ' (Unicode)' : ''}}`;
-      el.className = parts > 10 ? "text-xs font-bold text-rose-400" : "text-xs text-slate-400";
-    }}
-
-    async function loadContacts() {{
-      const box = document.getElementById("contactsList");
-      if (!box) return;
-      const res = await apiFetch("/api/contacts");
-      if (!res.ok) return;
-      const data = await res.json();
-      const list = data.contacts || [];
-      box.innerHTML = list.length
-        ? list.map((c) => `<div class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900 border border-blue-400/25"><button type="button" onclick="selectContact('${{c.phone}}')" class="text-sky-200 hover:text-white font-semibold">${{c.name}} (${{c.phone}})</button><button type="button" onclick="removeContact('${{c.id}}')" class="text-rose-400 hover:text-rose-300 ml-1">×</button></div>`).join("")
-        : "No contacts saved yet.";
-    }}
-
-    function selectContact(phone) {{
-      const inp = document.getElementById("smsTo");
-      if (inp) inp.value = phone;
-    }}
-
-    async function saveContact() {{
-      const name = document.getElementById("contactName").value.trim();
-      const phone = document.getElementById("contactPhone").value.trim();
-      if (!name || !phone) return;
-      const res = await apiFetch("/api/contacts", {{
-        method: "POST",
-        headers: {{ "Content-Type": "application/json" }},
-        body: JSON.stringify({{ name, phone }}),
-      }});
-      if (res.ok) {{
-        document.getElementById("contactName").value = "";
-        document.getElementById("contactPhone").value = "";
-        await loadContacts();
+      }} catch (ex) {{
+        err.textContent = "Network error reaching server.";
+        err.classList.remove("hidden");
       }}
     }}
 
