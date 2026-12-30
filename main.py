@@ -587,13 +587,29 @@ async def serve_app():
 
     <section id="view-messages" class="hidden space-y-4">
       <div class="glass border border-blue-400/20 rounded-3xl p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-white">Contacts</h3>
+          <span class="text-[11px] text-slate-400">Click a contact to fill number</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <input id="contactName" type="text" placeholder="Contact name" class="rounded-xl bg-slate-950/75 border border-blue-400/25 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-400" />
+          <input id="contactPhone" type="text" placeholder="+12025550199" class="rounded-xl bg-slate-950/75 border border-blue-400/25 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-400" />
+          <button type="button" onclick="saveContact()" class="rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 px-4 py-2 text-xs font-semibold text-sky-200">Add Contact</button>
+        </div>
+        <div id="contactsList" class="flex flex-wrap gap-2 text-xs text-slate-300">No contacts saved yet.</div>
+      </div>
+
+      <div class="glass border border-blue-400/20 rounded-3xl p-5 space-y-3">
         <h3 class="text-sm font-bold text-white">Send SMS</h3>
-        <input id="smsTo" type="text" placeholder="+12025550199" class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
-        <input id="smsSubject" type="text" placeholder="Subject (optional)" class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
-        <textarea id="smsBody" rows="3" placeholder="Type your message..." class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400"></textarea>
-        <div class="flex items-center justify-between gap-2">
-          <span id="smsFeedback" class="text-xs text-sky-300"></span>
-          <button onclick="sendSms()" class="px-5 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-xs font-semibold text-white">Send SMS</button>
+        <input id="smsTo" type="text" placeholder="+12025550199" class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-4 py-3 text-base text-white focus:outline-none focus:border-sky-400" />
+        <input id="smsSubject" type="text" placeholder="Subject (optional)" class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-4 py-3 text-base text-white focus:outline-none focus:border-sky-400" />
+        <textarea id="smsBody" rows="6" oninput="updateSmsCounter()" placeholder="Type your message..." class="w-full rounded-xl bg-slate-950/75 border border-blue-400/25 px-4 py-3 text-base leading-relaxed text-white focus:outline-none focus:border-sky-400 resize-y"></textarea>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="space-y-0.5">
+            <div id="smsCounter" class="text-[11px] text-slate-400">0 chars &bull; 0/10 SMS parts</div>
+            <span id="smsFeedback" class="text-xs text-sky-300"></span>
+          </div>
+          <button type="button" onclick="sendSms()" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-semibold text-white">Send SMS</button>
         </div>
       </div>
       <div class="glass border border-blue-400/20 rounded-3xl p-5 space-y-3">
@@ -872,38 +888,116 @@ async def serve_app():
       return res;
     }}
 
-    async function unlockApp(e) {{
-      if (e) e.preventDefault();
+    function pinTap(digit) {{
       const inp = document.getElementById("pinInput");
-      const pin = (inp ? inp.value : "").trim();
+      if (!inp) return;
+      inp.value = (inp.value || "") + String(digit);
       const err = document.getElementById("pinError");
-      if (!pin) {{
-        err.textContent = "Please enter your PIN.";
-        err.classList.remove("hidden");
-        return;
-      }}
-      try {{
-        const res = await fetch("/api/auth/login", {{
-          method: "POST",
-          headers: {{ "Content-Type": "application/json" }},
-          body: JSON.stringify({{ pin }}),
-        }});
-        if (!res.ok) {{
-          const data = await res.json().catch(() => ({{}}));
-          err.textContent = data.detail || "Incorrect PIN. Try again.";
-          err.classList.remove("hidden");
-          return;
+      if (err) err.classList.add("hidden");
+    }}
+
+    function pinClear() {{
+      const inp = document.getElementById("pinInput");
+      if (inp) inp.value = "";
+      const err = document.getElementById("pinError");
+      if (err) err.classList.add("hidden");
+    }}
+
+    function pinBackspace() {{
+      const inp = document.getElementById("pinInput");
+      if (!inp) return;
+      inp.value = (inp.value || "").slice(0, -1);
+    }}
+
+    function dialTap(digit) {{
+      const inp = document.getElementById("dialInput");
+      if (!inp) return;
+      inp.value = (inp.value || "") + String(digit);
+    }}
+
+    function dialBackspace() {{
+      const inp = document.getElementById("dialInput");
+      if (!inp) return;
+      inp.value = (inp.value || "").slice(0, -1);
+    }}
+
+    function switchTab(tab) {{
+      ["dialer", "messages", "settings"].forEach((id) => {{
+        const view = document.getElementById("view-" + id);
+        if (view) view.classList.toggle("hidden", id !== tab);
+        const btn = document.getElementById("tab-" + id);
+        if (!btn) return;
+        if (id === tab) {{
+          btn.className = "px-3 py-1.5 rounded-xl bg-sky-500 text-white text-xs font-semibold";
+        }} else {{
+          btn.className = "px-3 py-1.5 rounded-xl text-slate-300 hover:text-white text-xs font-medium";
         }}
+      }});
+    }}
+
+    function lockApp() {{
+      authToken = "";
+      localStorage.removeItem("vn_auth_token");
+      const ls = document.getElementById("lockScreen");
+      if (ls) ls.classList.remove("hidden");
+    }}
+
+    async function initAfterUnlock() {{
+      await Promise.all([
+        initWebRTC(),
+        loadSettings(),
+        loadContacts(),
+        pollAllAlerts(),
+      ]);
+    }}
+    function updateSmsCounter() {{
+      const el = document.getElementById("smsCounter");
+      const subj = (document.getElementById("smsSubject")?.value || "").trim();
+      const body = (document.getElementById("smsBody")?.value || "").trim();
+      if (!el) return;
+      const full = subj ? `[${{subj}}] ${{body}}` : body;
+      const len = full.length;
+      const hasUnicode = /[^\x00-\x7F]/.test(full);
+      const perPart = hasUnicode ? 67 : 153;
+      const parts = len === 0 ? 0 : Math.ceil(len / perPart);
+      el.textContent = `${{len}} chars • ${{parts}}/10 SMS parts${{hasUnicode ? " (Unicode)" : ""}}`;
+      el.className = parts > 10 ? "text-[11px] text-rose-400 font-semibold" : "text-[11px] text-slate-400";
+    }}
+
+    function selectContact(phone) {{
+      const smsTo = document.getElementById("smsTo");
+      const dialInput = document.getElementById("dialInput");
+      if (smsTo) smsTo.value = phone;
+      if (dialInput) dialInput.value = phone;
+    }}
+
+    async function loadContacts() {{
+      const box = document.getElementById("contactsList");
+      if (!box) return;
+      try {{
+        const res = await apiFetch("/api/contacts");
+        if (!res.ok) return;
         const data = await res.json();
-        authToken = data.token;
-        localStorage.setItem("vn_auth_token", authToken);
-        err.classList.add("hidden");
-        if (inp) inp.value = "";
-        document.getElementById("lockScreen").classList.add("hidden");
-        await initAfterUnlock();
-      }} catch (ex) {{
-        err.textContent = "Network error reaching server.";
-        err.classList.remove("hidden");
+        const contacts = data.contacts || [];
+        box.innerHTML = contacts.length
+          ? contacts.map((c) => `<div class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-950/70 border border-blue-400/25"><button type="button" onclick="selectContact('${{String(c.phone).replace(/'/g, "")}}')" class="text-sky-200 hover:text-white font-medium">${{c.name}} (${{c.phone}})</button><button type="button" onclick="removeContact('${{c.id}}')" class="text-rose-400 hover:text-rose-300 font-bold ml-1">×</button></div>`).join("")
+          : "No contacts saved yet.";
+      }} catch (e) {{}}
+    }}
+
+    async function saveContact() {{
+      const name = document.getElementById("contactName").value.trim();
+      const phone = document.getElementById("contactPhone").value.trim();
+      if (!name || !phone) return;
+      const res = await apiFetch("/api/contacts", {{
+        method: "POST",
+        headers: {{ "Content-Type": "application/json" }},
+        body: JSON.stringify({{ name, phone }}),
+      }});
+      if (res.ok) {{
+        document.getElementById("contactName").value = "";
+        document.getElementById("contactPhone").value = "";
+        await loadContacts();
       }}
     }}
 
