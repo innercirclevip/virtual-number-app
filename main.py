@@ -154,6 +154,11 @@ class SendSmsRequest(BaseModel):
     body: str
 
 
+class SendWhatsAppRequest(BaseModel):
+    to: str
+    body: str
+
+
 class ContactRequest(BaseModel):
     name: str
     number: str
@@ -337,6 +342,53 @@ async def send_sms(req: SendSmsRequest, _auth: bool = Depends(verify_auth)):
     return {"ok": True, "message": record}
 
 
+@app.post("/api/whatsapp/send")
+async def send_whatsapp(req: SendWhatsAppRequest, _auth: bool = Depends(verify_auth)):
+    to_number = req.to.strip()
+    body = req.body.strip()
+    if not to_number or not body:
+        raise HTTPException(status_code=400, detail="Destination number and message body are required.")
+
+    if not TELNYX_API_KEY:
+        raise HTTPException(status_code=400, detail="TELNYX_API_KEY is not configured.")
+
+    payload: Dict[str, Any] = {
+        "from": TELNYX_FROM_NUMBER,
+        "to": to_number,
+        "type": "WHATSAPP",
+        "text": body,
+    }
+    if TELNYX_MESSAGING_PROFILE_ID:
+        payload["messaging_profile_id"] = TELNYX_MESSAGING_PROFILE_ID
+
+    async with httpx.AsyncClient(timeout=20) as client:
+        res = await client.post(
+            "https://api.telnyx.com/v2/messages",
+            headers={
+                "Authorization": f"Bearer {TELNYX_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+        )
+        if res.status_code >= 400:
+            raise HTTPException(status_code=502, detail=f"Telnyx WhatsApp error: {res.text}")
+
+    record = {
+        "id": secrets.token_hex(6),
+        "channel": "whatsapp",
+        "direction": "outbound",
+        "from": TELNYX_FROM_NUMBER,
+        "to": to_number,
+        "subject": "",
+        "body": body,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    store = load_store()
+    store["messages"].append(record)
+    save_store(store)
+    return {"ok": True, "message": record}
+
+
 # ---------------------------------------------------------------------------
 # Call Control Fallback Endpoints
 # ---------------------------------------------------------------------------
@@ -467,9 +519,11 @@ async def telnyx_webhook(request: Request):
         event_payload = payload.get("data", {}).get("payload", {})
         if event_type == "message.received":
             store = load_store()
+            msg_type = (event_payload.get("type") or "SMS").lower()
             store["messages"].append(
                 {
                     "id": secrets.token_hex(6),
+                    "channel": "whatsapp" if msg_type == "whatsapp" else "sms",
                     "direction": "inbound",
                     "from": event_payload.get("from", {}).get("phone_number", ""),
                     "to": TELNYX_FROM_NUMBER,
@@ -647,15 +701,15 @@ HTML_PAGE = r"""<!DOCTYPE html>
             <div class="flex flex-wrap gap-2">
               <input id="contactName" type="text" placeholder="Name" class="rounded-xl bg-slate-950/80 border border-sky-400/25 px-3 py-1.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-sky-400" />
               <input id="contactNumber" type="text" placeholder="+1..." class="rounded-xl bg-slate-950/80 border border-sky-400/25 px-3 py-1.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-sky-400" />
-              <button type="button" onclick="saveContact()" class="px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-xs font-bold text-white transition">Add Contact</button>
+        <!-- Send SMS / WhatsApp Panel -->
+        <div class="glass border border-sky-400/25 rounded-2xl p-5 space-y-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <h3 id="msgPanelTitle" class="text-base font-bold text-white">Send SMS</h3>
+            <div class="flex items-center gap-1 bg-slate-950/70 p-1 rounded-xl border border-sky-400/20">
+              <button type="button" id="ch-sms" onclick="setMsgChannel('sms')" class="px-3 py-1 rounded-lg bg-sky-500 text-white text-xs font-bold transition">SMS</button>
+              <button type="button" id="ch-whatsapp" onclick="setMsgChannel('whatsapp')" class="px-3 py-1 rounded-lg text-slate-300 hover:text-white text-xs font-semibold transition">WhatsApp</button>
             </div>
           </div>
-          <div id="contactsList" class="flex flex-wrap gap-2 text-xs text-slate-400">No saved contacts yet.</div>
-        </div>
-
-        <!-- Send SMS Panel -->
-        <div class="glass border border-sky-400/25 rounded-2xl p-5 space-y-3.5">
-          <h3 class="text-base font-bold text-white">Send SMS</h3>
           <input id="smsTo" type="text" placeholder="+12092040633" class="w-full rounded-xl bg-slate-950/85 border border-sky-400/30 px-4 py-3 text-base text-white placeholder-slate-400 focus:outline-none focus:border-sky-400" />
           <input id="smsSubject" type="text" placeholder="Subject (optional)" class="w-full rounded-xl bg-slate-950/85 border border-sky-400/30 px-4 py-3 text-base text-white placeholder-slate-400 focus:outline-none focus:border-sky-400" />
           <textarea
@@ -667,7 +721,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
           ></textarea>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span id="smsCounter" class="text-xs text-slate-300">0 chars &bull; 0/10 SMS parts</span>
-            <button type="button" onclick="sendSms()" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-bold text-white shadow-lg transition">
+            <button type="button" id="sendMsgBtn" onclick="sendSms()" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-sm font-bold text-white shadow-lg transition">
               Send SMS
             </button>
           </div>
@@ -718,80 +772,23 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <script>
     let authToken = sessionStorage.getItem("vn_token") || "";
     let currentCallControlId = "";
+    let activeMsgChannel = "sms";
 
-    function escapeHtml(s) {
-      return String(s || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
-
-    function authHeaders() {
-      return {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + authToken,
-      };
-    }
-
-    // PIN Keypad Helpers
-    function pinTap(digit) {
-      const inp = document.getElementById("pinInput");
-      if (!inp) return;
-      inp.value += String(digit);
-      document.getElementById("pinError").textContent = "";
-    }
-
-    function pinClear() {
-      const inp = document.getElementById("pinInput");
-      if (inp) inp.value = "";
-      document.getElementById("pinError").textContent = "";
-    }
-
-    function pinBackspace() {
-      const inp = document.getElementById("pinInput");
-      if (inp) inp.value = inp.value.slice(0, -1);
-    }
-
-    async function unlockApp() {
-      const inp = document.getElementById("pinInput");
-      const err = document.getElementById("pinError");
-      const pin = inp ? inp.value.trim() : "";
-      if (!pin) {
-        err.textContent = "Please enter your PIN.";
-        return;
-      }
-      err.textContent = "Unlocking...";
-      try {
-        const res = await fetch("/api/auth/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pin }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.token) {
-          err.textContent = data.detail || "Invalid PIN.";
-          return;
-        }
-        authToken = data.token;
-        sessionStorage.setItem("vn_token", authToken);
-        if (data.from_number) {
-          document.getElementById("headerNumber").textContent = data.from_number;
-        }
-        err.textContent = "";
-        initAfterUnlock();
-      } catch (e) {
-        err.textContent = "Network error. Please try again.";
-      }
-    }
-
-    function initAfterUnlock() {
-      document.getElementById("lockScreen").classList.add("hidden");
-      document.getElementById("mainApp").classList.remove("hidden");
-      switchTab("dialer");
-      loadContacts();
-      loadMessages();
-      loadCalls();
+    function setMsgChannel(ch) {
+      activeMsgChannel = ch === "whatsapp" ? "whatsapp" : "sms";
+      const isWa = activeMsgChannel === "whatsapp";
+      document.getElementById("ch-sms").className = !isWa
+        ? "px-3 py-1 rounded-lg bg-sky-500 text-white text-xs font-bold transition"
+        : "px-3 py-1 rounded-lg text-slate-300 hover:text-white text-xs font-semibold transition";
+      document.getElementById("ch-whatsapp").className = isWa
+        ? "px-3 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold transition"
+        : "px-3 py-1 rounded-lg text-slate-300 hover:text-white text-xs font-semibold transition";
+      document.getElementById("msgPanelTitle").textContent = isWa ? "Send WhatsApp (Telnyx API)" : "Send SMS";
+      document.getElementById("sendMsgBtn").textContent = isWa ? "Send WhatsApp" : "Send SMS";
+      document.getElementById("smsSubject").classList.toggle("hidden", isWa);
+      document.getElementById("smsBody").placeholder = isWa
+        ? "Write your WhatsApp Business message here..."
+        : "Write your SMS message here...";
       updateSmsCounter();
     }
 
@@ -961,33 +958,34 @@ HTML_PAGE = r"""<!DOCTYPE html>
       const subject = document.getElementById("smsSubject").value.trim();
       const body = document.getElementById("smsBody").value.trim();
       const status = document.getElementById("smsStatus");
+      const isWa = activeMsgChannel === "whatsapp";
       if (!to || !body) {
         status.className = "text-xs text-rose-400";
         status.textContent = "Please enter both destination number and message body.";
         return;
       }
       status.className = "text-xs text-sky-300";
-      status.textContent = "Sending SMS...";
+      status.textContent = isWa ? "Sending WhatsApp..." : "Sending SMS...";
       try {
-        const res = await fetch("/api/messages/send", {
+        const res = await fetch(isWa ? "/api/whatsapp/send" : "/api/messages/send", {
           method: "POST",
           headers: authHeaders(),
-          body: JSON.stringify({ to, subject, body }),
+          body: JSON.stringify(isWa ? { to, body } : { to, subject, body }),
         });
         const data = await res.json();
         if (!res.ok) {
           status.className = "text-xs text-rose-400";
-          status.textContent = data.detail || "Failed to send SMS.";
+          status.textContent = data.detail || (isWa ? "Failed to send WhatsApp." : "Failed to send SMS.");
           return;
         }
         status.className = "text-xs text-emerald-400";
-        status.textContent = "SMS sent successfully!";
+        status.textContent = isWa ? "WhatsApp sent successfully!" : "SMS sent successfully!";
         document.getElementById("smsBody").value = "";
         updateSmsCounter();
         loadMessages();
       } catch (e) {
         status.className = "text-xs text-rose-400";
-        status.textContent = "Network error sending SMS.";
+        status.textContent = "Network error sending message.";
       }
     }
 
@@ -1006,7 +1004,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
         box.innerHTML = msgs.map((m) =>
           `<div class="p-3.5 rounded-xl bg-slate-950/75 border border-white/10 space-y-1">
             <div class="flex items-center justify-between text-xs">
-              <span class="font-bold ${m.direction === "outbound" ? "text-sky-300" : "text-emerald-300"}">${escapeHtml(m.direction.toUpperCase())} &bull; ${escapeHtml(m.direction === "outbound" ? m.to : m.from)}</span>
+              <span class="font-bold ${m.direction === "outbound" ? "text-sky-300" : "text-emerald-300"}">${m.channel === "whatsapp" ? "[WHATSAPP] " : "[SMS] "}${escapeHtml(m.direction.toUpperCase())} &bull; ${escapeHtml(m.direction === "outbound" ? m.to : m.from)}</span>
               <span class="text-slate-400">${(m.created_at || "").slice(0, 16).replace("T", " ")}</span>
             </div>
             ${m.subject ? `<div class="text-xs font-bold text-amber-300">Subject: ${escapeHtml(m.subject)}</div>` : ""}
