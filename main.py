@@ -774,6 +774,83 @@ HTML_PAGE = r"""<!DOCTYPE html>
     let currentCallControlId = "";
     let activeMsgChannel = "sms";
 
+    function escapeHtml(s) {
+      return String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function authHeaders() {
+      return {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + authToken,
+      };
+    }
+
+    function pinTap(digit) {
+      const inp = document.getElementById("pinInput");
+      if (inp) inp.value += String(digit);
+      const err = document.getElementById("pinError");
+      if (err) err.textContent = "";
+    }
+
+    function pinClear() {
+      const inp = document.getElementById("pinInput");
+      if (inp) inp.value = "";
+      const err = document.getElementById("pinError");
+      if (err) err.textContent = "";
+    }
+
+    function pinBackspace() {
+      const inp = document.getElementById("pinInput");
+      if (inp) inp.value = inp.value.slice(0, -1);
+    }
+
+    async function unlockApp() {
+      const inp = document.getElementById("pinInput");
+      const err = document.getElementById("pinError");
+      const pin = (inp ? inp.value : "").trim();
+      if (!pin) {
+        if (err) err.textContent = "Please enter your PIN.";
+        return;
+      }
+      if (err) err.textContent = "Verifying...";
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.token) {
+          if (err) err.textContent = data.detail || "Invalid PIN. Please try again.";
+          return;
+        }
+        authToken = data.token;
+        sessionStorage.setItem("vn_token", authToken);
+        if (data.from_number) {
+          const hn = document.getElementById("headerNumber");
+          if (hn) hn.textContent = data.from_number;
+        }
+        if (err) err.textContent = "";
+        initAfterUnlock();
+      } catch (e) {
+        if (err) err.textContent = "Network error while unlocking. Please try again.";
+      }
+    }
+
+    function initAfterUnlock() {
+      document.getElementById("lockScreen").classList.add("hidden");
+      document.getElementById("mainApp").classList.remove("hidden");
+      loadCalls();
+      loadContacts();
+      loadMessages();
+      updateSmsCounter();
+    }
+
     function setMsgChannel(ch) {
       activeMsgChannel = ch === "whatsapp" ? "whatsapp" : "sms";
       const isWa = activeMsgChannel === "whatsapp";
